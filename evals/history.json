@@ -152,5 +152,12 @@
     "faithfulness": 4.9,
     "citation_correctness": 4.933,
     "n": 30
+  },
+  {
+    "timestamp": "2026-12-06T15:26:32.851291+00:00",
+    "relevance": 4.7,
+    "faithfulness": 5.0,
+    "citation_correctness": 5.0,
+    "n": 30
   }
 ]
