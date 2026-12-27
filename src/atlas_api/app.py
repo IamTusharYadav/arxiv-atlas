@@ -2,6 +2,7 @@ import hashlib
 import logging
 from collections.abc import Awaitable, Callable
 from time import time
+from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -9,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from atlas_agents.ask import ask
 from atlas_agents.bedrock import BedrockClient, StructuredOutputError
+from atlas_agents.followup import Turn, follow_up
 from atlas_agents.harness import AgentError, StepRecord, StepSink
 from atlas_agents.landscape import Landscape, inner_links, map_topic
 from atlas_api.jobs import Job, JobStore
@@ -142,6 +144,39 @@ class LandscapeStatus(BaseModel):
     status: str
     progress: list[dict[str, str]] = []
     result: LandscapeResponse | None = None
+    error: str | None = None
+
+
+ArxivId = Annotated[str, Field(pattern=r"^([a-zA-Z.-]+/\d{7}|\d{4}\.\d{4,5})$", max_length=40)]
+
+
+class FollowUpTurn(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    answer: str = Field(max_length=6000)
+
+
+class FollowUpRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    paper_ids: list[ArxivId] = Field(min_length=1, max_length=200)
+    selected: ArxivId | None = None  # the paper whose card is open
+    screen: str = Field(default="", max_length=6000)  # the text the reader is looking at
+    history: list[FollowUpTurn] = Field(default=[], max_length=3)
+
+
+class FollowUpResponse(BaseModel):
+    answer: str
+    covered: bool
+    standalone_question: str
+    papers: list[GraphNode]
+    trace: list[TraceStep]
+    cost_usd: float
+
+
+class FollowUpStatus(BaseModel):
+    job_id: str
+    status: str
+    progress: list[dict[str, str]] = []
+    result: FollowUpResponse | None = None
     error: str | None = None
 
 
@@ -293,6 +328,44 @@ def _landscape(
     return response
 
 
+def _follow_up(
+    req: FollowUpRequest,
+    *,
+    client: BedrockClient,
+    store: VectorStore,
+    embedder: Embedder,
+    budget: DailyBudgetGuard | None,
+    sink: StepSink | None = None,
+) -> FollowUpResponse:
+    try:
+        found = follow_up(
+            req.question,
+            paper_ids=req.paper_ids,
+            selected=req.selected,
+            screen=req.screen,
+            history=[Turn(question=t.question, answer=t.answer) for t in req.history],
+            client=client,
+            store=store,
+            embedder=embedder,
+            sink=sink,
+        )
+    except AgentError as exc:
+        if budget is not None:
+            budget.charge(exc.spent_usd)
+        raise
+    if budget is not None:
+        budget.charge(found.cost_usd)
+    # Never cached: the same words mean something else on another screen.
+    return FollowUpResponse(
+        answer=found.answer,
+        covered=found.covered,
+        standalone_question=found.standalone_question,
+        papers=[GraphNode.model_validate(p, from_attributes=True) for p in found.papers],
+        trace=[TraceStep.model_validate(r, from_attributes=True) for r in found.trace],
+        cost_usd=found.cost_usd,
+    )
+
+
 def run_job(
     job_id: str,
     *,
@@ -318,6 +391,15 @@ def run_job(
                 store=store,
                 embedder=embedder,
                 cache=cache,
+                budget=budget,
+                sink=sink,
+            ).model_dump()
+        elif job.kind == "followup":
+            result = _follow_up(
+                FollowUpRequest.model_validate_json(job.question),
+                client=client,
+                store=store,
+                embedder=embedder,
                 budget=budget,
                 sink=sink,
             ).model_dump()
@@ -496,6 +578,37 @@ def create_app(
             )
         result = LandscapeResponse.model_validate(job.result) if job.result is not None else None
         return LandscapeStatus(
+            job_id=job.id,
+            status=job.status,
+            progress=job.progress,
+            result=result,
+            error=job.error,
+        )
+
+    @app.post("/api/followup")
+    def followup(req: FollowUpRequest, response: Response) -> FollowUpResponse | QueryAccepted:
+        _check_budget()
+        # The worker needs the whole request, so the job row carries it as JSON.
+        accepted = _enqueue(req.model_dump_json(), "followup", response)
+        if accepted is not None:
+            return accepted
+        try:
+            return _follow_up(req, client=client, store=store, embedder=embedder, budget=budget)
+        except (AgentError, StructuredOutputError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @app.get("/api/followup/{job_id}")
+    def followup_status(job_id: str) -> FollowUpStatus:
+        job = _fetch_job(job_id, "followup")
+        if _worker_died(job):
+            return FollowUpStatus(
+                job_id=job.id,
+                status="error",
+                progress=job.progress,
+                error="the follow-up worker stopped responding; ask again",
+            )
+        result = FollowUpResponse.model_validate(job.result) if job.result is not None else None
+        return FollowUpStatus(
             job_id=job.id,
             status=job.status,
             progress=job.progress,

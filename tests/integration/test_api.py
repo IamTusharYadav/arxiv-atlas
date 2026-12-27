@@ -1,7 +1,9 @@
+import json
 from dataclasses import replace
 from time import time
 from typing import Any
 
+import pytest
 from anthropic.types import Message
 from fastapi.testclient import TestClient
 
@@ -459,6 +461,73 @@ def test_landscape_decline_is_returned_but_never_cached(
     assert (
         cache.get(fake_embedder.embed(["kv cache"])[0], kind="landscape") is None
     )  # a decline is never pinned for the TTL
+
+
+def followup_json(answer: str) -> str:
+    return json.dumps({"answer": answer, "covered": True, "standalone_question": "standalone?"})
+
+
+def test_followup_answers_and_charges_the_daily_budget(
+    memory_store: QdrantStore, fake_embedder: FakeEmbedder
+) -> None:
+    seed(memory_store, fake_embedder)
+    table = _FakeTable()
+    messages: list[Message | Exception] = [
+        make_message(followup_json(f"Yes [{IDS[0]}]."), model=SONNET)
+    ]
+    client = client_for(memory_store, messages, budget=DailyBudgetGuard(table, daily_cap_usd=1.0))
+    resp = client.post("/api/followup", json={"question": "why?", "paper_ids": IDS})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["answer"] == f"Yes [{IDS[0]}]."
+    assert [p["arxiv_id"] for p in body["papers"]] == [IDS[0]]
+    assert body["cost_usd"] > 0
+    assert float(table.spent) == pytest.approx(body["cost_usd"])
+
+
+def test_async_followup_carries_the_whole_request_to_the_worker(
+    memory_store: QdrantStore, fake_embedder: FakeEmbedder
+) -> None:
+    seed(memory_store, fake_embedder)
+    jobs = MemoryJobStore()
+    messages: list[Message | Exception] = [
+        make_message(followup_json(f"That one [{IDS[1]}]."), model=SONNET)
+    ]
+    client = async_client(memory_store, messages, jobs)
+    resp = client.post(
+        "/api/followup",
+        json={
+            "question": "and the second?",
+            "paper_ids": IDS[:1],
+            "selected": IDS[2],
+            "screen": "Direction: pruning",
+            "history": [{"question": "which?", "answer": f"Two [{IDS[0]}, {IDS[1]}]."}],
+        },
+    )
+    assert resp.status_code == 202
+    job_id = resp.json()["job_id"]
+    body = client.get(f"/api/followup/{job_id}").json()
+    assert body["status"] == "done"
+    # Citing a paper only the history mentions proves the history reached the worker.
+    assert body["result"]["papers"][0]["arxiv_id"] == IDS[1]
+    assert client.get(f"/api/query/{job_id}").status_code == 404
+
+
+def test_followup_rejects_bad_input(memory_store: QdrantStore) -> None:
+    client = client_for(memory_store, [])
+    good: dict[str, Any] = {"question": "why?", "paper_ids": IDS}
+    cases: tuple[dict[str, Any], ...] = (
+        {"paper_ids": []},
+        {"paper_ids": ["not an id"]},
+        {"paper_ids": IDS * 100},
+        {"question": ""},
+        {"question": "x" * 501},
+        {"selected": "</paper>"},
+        {"screen": "x" * 6001},
+        {"history": [{"question": "q", "answer": "a"}] * 4},
+    )
+    for bad in cases:
+        assert client.post("/api/followup", json=good | bad).status_code == 422, bad
 
 
 def test_query_status_404_when_async_disabled(

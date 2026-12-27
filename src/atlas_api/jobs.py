@@ -13,7 +13,8 @@ class Job:
     # Epoch seconds of the last store write; the API uses it to spot dead workers. None on
     # stores that predate the field.
     updated_at: float | None = None
-    # Which pipeline the worker runs: "query" (ask) or "landscape" (map_topic).
+    # Which pipeline the worker runs: "query" (ask), "landscape" (map_topic) or "followup"
+    # (follow_up). For a follow-up, `question` holds the whole request as JSON.
     kind: str = "query"
 
 
