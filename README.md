@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/IamTusharYadav/arxiv-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/IamTusharYadav/arxiv-atlas/actions/workflows/ci.yml)
 [![Deploy](https://github.com/IamTusharYadav/arxiv-atlas/actions/workflows/deploy.yml/badge.svg)](https://github.com/IamTusharYadav/arxiv-atlas/actions/workflows/deploy.yml)
+[![PyPI](https://img.shields.io/pypi/v/arxiv-atlas-mcp.svg?label=pypi%20arxiv-atlas-mcp)](https://pypi.org/project/arxiv-atlas-mcp/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab.svg)](.python-version)
 [![Node 18+](https://img.shields.io/badge/node-18%2B-339933.svg)](frontend/package.json)
@@ -136,6 +137,15 @@ Three decisions shape the system, each recorded as an ADR:
   leads with mapping a topic into a landscape, not only answering one question, because getting
   oriented in an unfamiliar area is the harder need.
 
+The framework decision was later put to a run. The same loop was reimplemented on **LangGraph**,
+importing the shipped steps and prompt cards unchanged so orchestration was the only variable, and
+scored against the harness over the full 30-query golden set. Median cost came out $0.0001 apart and
+median latency 0.9s apart, at a price of 17 transitive packages to orchestrate six steps. The more
+useful result showed up while writing it: the per-query budget cap raises from inside a step, and
+LangGraph discards a raising node's updates, so the accumulator sits outside graph state to keep the
+partial-answer path returning the evidence a run already paid for. [ADR 0006](docs/adr/0006-langgraph-comparison.md) has the decision,
+[the writeup](docs/langgraph-comparison.md) the method and the caveats.
+
 Operating the system is treated as a first-class concern: a golden-set evaluation gate, a
 fail-closed daily budget guard, a semantic response cache, model tiering (Haiku for the mechanical
 steps, Sonnet only for synthesis), and the per-query cost returned in every response.
@@ -185,6 +195,52 @@ High-level flow:
    and reads them on Bedrock, and synthesizes a cited answer or a topic landscape.
 4. **The frontend** is a static React single-page app served by Caddy; the browser calls the API
    Gateway URL directly (baked into the bundle at build time).
+
+## The agent loop
+
+The `agent loop` box above is the part worth expanding, since it is hand-written rather than a
+framework ([ADR 0002](docs/adr/0002-framework-free-harness.md)). One question runs through a
+plan-retrieve-rerank-read-check-synthesize loop that can iterate, with cheaper models on the
+mechanical steps and Sonnet reserved for the final write-up.
+
+```mermaid
+flowchart TB
+    Q[Question] --> PLAN["Plan · Haiku<br/>scope gate, subqueries, stop criterion"]
+    PLAN -->|out of scope| DECLINE["Decline with a scope note"]
+    PLAN -->|in scope| RETR["Retrieve<br/>Qdrant vector search, net widens each round"]
+    RETR --> RANK["Rerank · Haiku<br/>keep the most relevant candidates"]
+    RANK --> EXTR["Extract · Haiku<br/>pull grounded claims from each abstract"]
+    EXTR --> CHECK{"Check · Haiku<br/>stop criterion met?"}
+    CHECK -->|"no: refine subqueries, loop"| RETR
+    CHECK -->|yes| SYNTH["Synthesize · Sonnet<br/>cited brief"]
+    SYNTH --> ANS["Cited answer + citation graph"]
+    RETR -. "no evidence, last round" .-> DECLINE
+    CHECK -. "budget or iteration cap" .-> PARTIAL["Partial answer<br/>evidence assembled locally, no model call"]
+```
+
+1. **Plan** (`steps/planner.py`, Haiku). A scope gate decides whether the corpus can answer the
+   question at all, rejecting by the *kind of data* it needs, not only its subject: citation counts,
+   author records, and pre-window work are declined here with an honest note rather than answered
+   badly. In-scope questions become a set of subqueries and a stop criterion.
+2. **Retrieve** (`steps/retriever.py`). Each subquery is embedded and searched against Qdrant. The
+   net widens on every iteration, so a second round is a broader search rather than an identical
+   retry.
+3. **Rerank** (`steps/reranker.py`, Haiku). The candidate set is cut to the papers that actually
+   bear on the question.
+4. **Extract** (`steps/extractor.py`, Haiku). Grounded claims are pulled from each kept abstract,
+   so synthesis argues from specific findings, not from titles.
+5. **Check** (Haiku). The gathered evidence is tested against the plan's stop criterion. If it
+   falls short and iterations remain, the step proposes refined subqueries and the loop runs again;
+   if it is sufficient, the loop proceeds to synthesis.
+6. **Synthesize** (`steps/synthesizer.py`, Sonnet). The one expensive call: a cited brief where
+   every claim links to the paper it came from.
+
+Two exits are honest by construction rather than by prompt wording. A question with no supporting
+evidence after the last round is declined, not padded. And when the fail-closed budget or the
+iteration cap stops a run mid-flight, the evidence already paid for is assembled locally and returned
+as a clearly-marked partial (no extra model call, and never cached as if it were a finished answer).
+[`docs/evals.md`](docs/evals.md) traces how a probe that once slipped past this into fabricated
+citation lineage was caught and fixed.
 
 ## Tech stack
 

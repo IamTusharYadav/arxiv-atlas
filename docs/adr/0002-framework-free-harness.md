@@ -28,6 +28,9 @@ Reasons:
 A LangGraph comparison module may be added later as a documented experiment, which is a
 stronger signal than defaulting to it.
 
+That experiment was run on 2026-08-04 and this decision stands; see
+[ADR 0006](0006-langgraph-comparison.md) for the numbers.
+
 ## Consequences
 
 We own retries, structured-output repair, and tracing integration ourselves. That code must be
