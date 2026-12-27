@@ -42,6 +42,13 @@
     "n": 30
   },
   {
+    "timestamp": "2026-08-04T17:51:27.093841+00:00",
+    "relevance": 4.7,
+    "faithfulness": 5.0,
+    "citation_correctness": 5.0,
+    "n": 30
+  },
+  {
     "timestamp": "2026-08-09T07:09:30.436100+00:00",
     "relevance": 4.867,
     "faithfulness": 4.933,
