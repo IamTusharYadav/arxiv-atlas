@@ -157,6 +157,31 @@ export function postQuery(question: string): Promise<PostOutcome<QueryResult>> {
   return post("/api/query", { question });
 }
 
+export interface FollowUpRequest {
+  question: string;
+  paper_ids: string[]; // what the answer may draw on
+  selected: string | null; // the paper whose card is open
+  screen: string; // the text being read
+  history: { question: string; answer: string }[];
+}
+
+export interface FollowUpResult {
+  answer: string;
+  covered: boolean; // false when those papers were not enough
+  standalone_question: string; // reads on its own, for a search of everything
+  papers: GraphNodeOut[];
+  trace: TraceStep[];
+  cost_usd: number;
+}
+
+export function postFollowUp(body: FollowUpRequest): Promise<PostOutcome<FollowUpResult>> {
+  return post("/api/followup", body);
+}
+
+export function getFollowUpJob(jobId: string): Promise<JobStatus<FollowUpResult>> {
+  return job(`/api/followup/${jobId}`);
+}
+
 export function postLandscape(topic: string): Promise<PostOutcome<LandscapeResult>> {
   return post("/api/landscape", { topic });
 }

@@ -591,6 +591,7 @@ export class Sky {
     ctx.globalAlpha = this.titles.alpha;
     for (const [i, s] of stars.entries()) {
       if (taken.length === 5) break;
+      if (this.view.ids && !this.view.ids.has(s.id!)) continue;
       const lines = this.wrap(s.title, 170);
       const width = Math.max(...lines.map((l) => ctx.measureText(l).width));
       const p = spots[i];

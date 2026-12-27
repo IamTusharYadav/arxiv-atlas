@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { LandscapePaper, LandscapeResult } from "./api";
+import type { LandscapePaper, LandscapeResult, QueryResult } from "./api";
 import { citedIds, CitedMarkdown, withCitations } from "./citations";
 import CiteMark from "./CiteMark";
+import FollowUp, { type Scope } from "./FollowUp";
 import PaperCard from "./PaperCard";
+import { INK } from "./palette";
 import { isNarrow, type Sky, type SkyView } from "./sky";
-import { bridges, directionColor } from "./skyData";
+import { bridges, directionColor, foundPapers, fromLandscape, withFound } from "./skyData";
 import TracePanel from "./TracePanel";
 
 const FIRST_PAPERS = 4;
@@ -39,6 +41,8 @@ export default function MapReader({
   const [full, setFull] = useState(false);
   const [open, setOpen] = useState<Set<number>>(new Set()); // directions showing all papers
   const [over, setOver] = useState<SkyView | null>(null); // while pointing at a single item
+  const [lit, setLit] = useState<string[]>([]); // papers behind the last follow-up answer
+  const [found, setFound] = useState<QueryResult[]>([]); // follow-ups that searched everything
   const [at, setAt] = useState({ section: 0, routeAt: 0 });
   const main = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -129,16 +133,26 @@ export default function MapReader({
   }, [sections]);
 
   useEffect(() => {
-    sky.view = over ?? { ...sections[at.section]?.view, routeAt: at.routeAt };
-  }, [sky, over, sections, at]);
+    const view = sections[at.section]?.view;
+    // The camera stays in a direction only if everything the answer cites is in it.
+    const inside = view?.focus !== undefined && lit.every((id) => papers.get(id)?.di === view.focus);
+    const cited = lit.length > 0 && { ids: new Set(lit), focus: inside ? view.focus : undefined };
+    sky.view = over ?? (cited || { ...view, routeAt: at.routeAt });
+  }, [sky, over, lit, papers, sections, at]);
+  useEffect(() => {
+    if (found.length) sky.show(withFound(fromLandscape(result), found));
+  }, [sky, result, found]);
   useEffect(() => {
     sky.selected = selected;
     sky.hovered = null; // the card may close under the pointer, which then never leaves it
   }, [sky, selected]);
-  // Moving on to another section lets go of the picked paper, or the camera would stay on it.
+  // Moving on to another section lets go of the picked and cited papers, or the camera would stay on it.
   const pickedIn = useRef(at.section);
   useEffect(() => {
-    if (pickedIn.current !== at.section) onSelect(null);
+    if (pickedIn.current !== at.section) {
+      onSelect(null);
+      setLit([]);
+    }
     pickedIn.current = at.section;
   }, [at.section, onSelect]);
   useEffect(
@@ -184,6 +198,65 @@ export default function MapReader({
   // The first sentence is enough to start with; the rest is one click away.
   const lede = result.overview.match(/^.+?[.?!](?=\s+[A-Z])/s)?.[0] ?? result.overview;
   const picked = selected ? papers.get(selected) : undefined;
+  const extras = new Map(foundPapers(found).map((p) => [p.arxiv_id, p]));
+  const extra = selected && !picked ? extras.get(selected) : undefined;
+  const titleOf = (id: string) => (papers.get(id) ?? extras.get(id))?.title;
+  const joined = selected
+    ? [...result.links, ...found.flatMap((r) => r.links ?? [])]
+        .filter((l) => l.source === selected || l.target === selected)
+        .sort((a, b) => b.weight - a.weight)
+        .map((l) => (l.source === selected ? l.target : l.source))
+        .filter((id, i, ids) => titleOf(id) && ids.indexOf(id) === i)
+    : [];
+  const colorOf = (id: string) => {
+    const p = papers.get(id);
+    return p ? directionColor(p.di) : INK;
+  };
+
+  const scope = ((): Scope => {
+    const everything = [...papers.keys(), ...extras.keys()];
+    if (selected && titleOf(selected)) {
+      return {
+        name: "this paper",
+        paperIds: [selected, ...joined],
+        selected,
+        screen: `Map of: ${result.topic}\nOpen paper: ${titleOf(selected)}`,
+      };
+    }
+    const about = (name: string, paperIds: string[], lines: string[]): Scope => ({
+      name,
+      paperIds,
+      selected: null,
+      screen: [`Map of: ${result.topic}`, ...lines].join("\n"),
+    });
+    const { id, view } = sections[at.section] ?? sections[0];
+    if (view.focus !== undefined) {
+      const d = result.directions[view.focus];
+      return about("this direction", d.papers.map((p) => p.arxiv_id), [
+        `Direction: ${d.name}`,
+        d.problem,
+      ]);
+    }
+    if (id === "start-here") {
+      return about("this reading list", view.route!, [
+        "Reading list, in order:",
+        ...result.reading_order.map((r, i) => `${i + 1}. ${r.title} [${r.arxiv_id}]: ${r.reason}`),
+      ]);
+    }
+    if (id === "connections") {
+      return about("these connections", everything, [
+        "Directions with closely related papers:",
+        ...joins.map((b) => b.pair.map((i) => result.directions[i].name).join(" and ")),
+      ]);
+    }
+    if (id === "open-problems") {
+      return about("these open problems", everything, ["Open problems:", ...result.open_problems]);
+    }
+    return about("this map", everything, [
+      result.overview,
+      `Directions: ${result.directions.map((d) => d.name).join("; ")}`,
+    ]);
+  })();
   const chapter = sections.slice(0, at.section + 1).filter((s) => s.chapter).pop();
 
   return (
@@ -308,23 +381,35 @@ export default function MapReader({
         <TracePanel trace={result.trace} what="map" />
       </main>
 
-      {picked && (
+      {selected && (picked || extra) && (
         <PaperCard
-          paper={{ id: picked.arxiv_id, title: picked.title, color: directionColor(picked.di) }}
-          meta={`${result.directions[picked.di].name}, ${month(picked.published_month)}`}
-          joined={result.links
-            .filter((l) => l.source === selected || l.target === selected)
-            .sort((a, b) => b.weight - a.weight)
+          paper={{ id: selected, title: titleOf(selected)!, color: colorOf(selected) }}
+          meta={
+            picked
+              ? `${result.directions[picked.di].name}, ${month(picked.published_month)}`
+              : `${extra!.primary_category}, found by your question`
+          }
+          joined={joined
             .slice(0, 6)
-            .flatMap((l) => {
-              const p = papers.get(l.source === selected ? l.target : l.source);
-              return p ? [{ id: p.arxiv_id, title: p.title, color: directionColor(p.di) }] : [];
-            })}
+            .map((id) => ({ id, title: titleOf(id)!, color: colorOf(id) }))}
           onPick={onSelect}
           onHover={hover}
           onClose={() => onSelect(null)}
         />
       )}
+
+      <FollowUp
+        scope={scope}
+        numbers={numbers}
+        titleOf={titleOf}
+        onPick={pick}
+        onHover={hover}
+        onLight={setLit}
+        onFound={(r) => {
+          onSelect(null); // or the open card would keep the new stars in the dark
+          setFound((now) => [...now, r]);
+        }}
+      />
     </>
   );
 }

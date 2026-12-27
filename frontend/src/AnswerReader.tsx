@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { getGraph, type QueryResult } from "./api";
 import { CitedMarkdown } from "./citations";
 import CiteMark from "./CiteMark";
+import FollowUp from "./FollowUp";
 import { merge, NODE_CAP } from "./graphMerge";
 import PaperCard from "./PaperCard";
 import { categoryColor } from "./palette";
@@ -47,6 +48,7 @@ export default function AnswerReader({
   }, [sky, selected]);
   useEffect(
     () => () => {
+      sky.view = {};
       sky.selected = sky.hovered = null;
     },
     [sky],
@@ -71,6 +73,9 @@ export default function AnswerReader({
 
   const hover = (id: string | null) => (sky.hovered = id);
   const pick = (id: string) => onSelect(id === selected ? null : id);
+  const light = (ids: string[]) => {
+    sky.view = ids.length ? { ids: new Set(ids) } : {};
+  };
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
 
   // The brief usually opens with its own title, which then heads the page above the question.
@@ -163,6 +168,35 @@ export default function AnswerReader({
           {related.kind === "note" && <p role="status">{related.text}</p>}
         </PaperCard>
       )}
+
+      <FollowUp
+        scope={{
+          name: picked ? "this paper" : "this answer",
+          paperIds: picked
+            ? [
+                picked.id,
+                ...graph.links.flatMap((l) =>
+                  l.source === picked.id ? [l.target] : l.target === picked.id ? [l.source] : [],
+                ),
+              ]
+            : graph.nodes.map((n) => n.id),
+          selected: picked?.id ?? null,
+          screen: picked
+            ? `Question: ${question}\nOpen paper: ${picked.title}`
+            : `Question: ${question}\n${result.brief}`,
+        }}
+        numbers={numbers}
+        titleOf={(id) => byId.get(id)?.title}
+        onPick={pick}
+        onHover={hover}
+        onLight={light}
+        onFound={(r) => {
+          onSelect(null);
+          const { data } = merge(graph, { center: "", nodes: r.papers, links: r.links ?? [] });
+          setGraph(data);
+          sky.show(fromGraph(data));
+        }}
+      />
     </>
   );
 }
