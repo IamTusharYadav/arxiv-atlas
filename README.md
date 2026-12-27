@@ -107,14 +107,14 @@ pairs: it found real cross-topic work when it existed, but fabricated confident 
 
 | Metric               | Baseline | Latest | Gate     |
 |----------------------|---------:|-------:|---------:|
-| Relevance            |     4.83 |   4.70 |   ≥ 4.53 |
-| Faithfulness         |     4.93 |   5.00 |   ≥ 4.63 |
+| Relevance            |     4.83 |   4.80 |   ≥ 4.53 |
+| Faithfulness         |     4.93 |   4.97 |   ≥ 4.63 |
 | Citation correctness |     4.97 |   5.00 | reported |
 
 Thirty golden queries answered by the live agent and scored 1-5 by an LLM judge. The baseline is
-from 2026-07-23, the latest run from 2026-08-04. A merge is blocked when a gated dimension falls more than 0.3 below the
-baseline, which is where the gate column comes from; citation correctness is recorded but does not
-gate. The set includes adversarial, ambiguous, and out-of-scope cases on purpose, so the lowest
+from 2026-07-23, the latest run from 2026-12-27. A merge is blocked when a gated dimension falls
+more than 0.3 below the baseline, which is where the gate column comes from; citation correctness is
+recorded but does not gate. The set includes adversarial, ambiguous, and out-of-scope cases on purpose, so the lowest
 scores come from honesty probes rather than topic questions.
 
 The gate has already earned its keep. A probe asking which paper is most cited and what builds on
@@ -123,7 +123,7 @@ ran to its cap and returned a partial that read as invented lineage. The scope g
 question by the kind of data it needs, not only by subject, which moved that query to 4/5/5 and
 cut it from $0.0107 to $0.0013.
 
-Latest run: median query cost $0.033 (p95 $0.059, hard cap $0.12) · median agent loop 31.1s
+Cost and speed (2026-08-04 run): median query cost $0.033 (p95 $0.059, hard cap $0.12) · median agent loop 31.1s
 (p95 49.8s). Corpus: 156,515 papers on 2026-12-27, growing nightly.
 
 ## Why it is built this way
