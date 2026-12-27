@@ -370,6 +370,32 @@ def create_app(
                 )
             return await call_next(request)
 
+    def _check_budget() -> None:
+        if budget is None:
+            return
+        try:
+            budget.check()
+        except DailyBudgetExceeded as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    def _enqueue(payload: str, kind: str, response: Response) -> QueryAccepted | None:
+        # The real loop outruns API Gateway's 30s limit, so it runs in a background invocation
+        # and the caller gets a job id to poll. None means there is no worker (local dev, tests)
+        # and the route should answer inline.
+        if jobs is None or dispatch is None:
+            return None
+        job_id = jobs.create(payload, kind=kind)
+        try:
+            dispatch(job_id)
+        except Exception as exc:
+            # Mark the job failed rather than leave it stuck pending until TTL.
+            log.exception("dispatch failed for %s job %s", kind, job_id)
+            detail = f"could not start the {kind} worker"
+            jobs.fail(job_id, detail)
+            raise HTTPException(status_code=503, detail=detail) from exc
+        response.status_code = 202
+        return QueryAccepted(job_id=job_id, status="pending")
+
     @app.post("/api/query")
     def query(req: QueryRequest, response: Response) -> QueryResponse | QueryAccepted:
         # Order: rate-limit (middleware) -> cache -> budget -> agent. A cache hit is free, so it
@@ -378,36 +404,21 @@ def create_app(
             hit = cache.get(embedder.embed([QUERY_PREFIX + req.question])[0])
             if hit is not None:
                 return QueryResponse.model_validate(hit).model_copy(update={"cached": True})
-        if budget is not None:
-            try:
-                budget.check()
-            except DailyBudgetExceeded as exc:
-                raise HTTPException(status_code=503, detail=str(exc)) from exc
-        if jobs is None or dispatch is None:
-            # Synchronous fallback (local dev, tests): the loop is fast against scripted Bedrock.
-            try:
-                return _answer(
-                    req.question,
-                    client=client,
-                    store=store,
-                    embedder=embedder,
-                    cache=cache,
-                    budget=budget,
-                )
-            except (AgentError, StructuredOutputError) as exc:
-                raise HTTPException(status_code=503, detail=str(exc)) from exc
-        # The real loop outruns API Gateway's 30s limit, so run it in a background invocation and
-        # hand back a job id to poll.
-        job_id = jobs.create(req.question)
+        _check_budget()
+        accepted = _enqueue(req.question, "query", response)
+        if accepted is not None:
+            return accepted
         try:
-            dispatch(job_id)
-        except Exception as exc:
-            # Mark the job failed rather than leave it stuck pending until TTL.
-            log.exception("dispatch failed for job %s", job_id)
-            jobs.fail(job_id, "could not start the query worker")
-            raise HTTPException(status_code=503, detail="could not start the query worker") from exc
-        response.status_code = 202
-        return QueryAccepted(job_id=job_id, status="pending")
+            return _answer(
+                req.question,
+                client=client,
+                store=store,
+                embedder=embedder,
+                cache=cache,
+                budget=budget,
+            )
+        except (AgentError, StructuredOutputError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     def _fetch_job(job_id: str, kind: str) -> Job:
         # Kind is part of the identity: polling a landscape job on the query route (or vice
@@ -457,34 +468,21 @@ def create_app(
             hit = cache.get(embedder.embed([QUERY_PREFIX + req.topic])[0], kind="landscape")
             if hit is not None:
                 return LandscapeResponse.model_validate(hit).model_copy(update={"cached": True})
-        if budget is not None:
-            try:
-                budget.check()
-            except DailyBudgetExceeded as exc:
-                raise HTTPException(status_code=503, detail=str(exc)) from exc
-        if jobs is None or dispatch is None:
-            try:
-                return _landscape(
-                    req.topic,
-                    client=client,
-                    store=store,
-                    embedder=embedder,
-                    cache=cache,
-                    budget=budget,
-                )
-            except (AgentError, StructuredOutputError) as exc:
-                raise HTTPException(status_code=503, detail=str(exc)) from exc
-        job_id = jobs.create(req.topic, kind="landscape")
+        _check_budget()
+        accepted = _enqueue(req.topic, "landscape", response)
+        if accepted is not None:
+            return accepted
         try:
-            dispatch(job_id)
-        except Exception as exc:
-            log.exception("dispatch failed for landscape job %s", job_id)
-            jobs.fail(job_id, "could not start the landscape worker")
-            raise HTTPException(
-                status_code=503, detail="could not start the landscape worker"
-            ) from exc
-        response.status_code = 202
-        return QueryAccepted(job_id=job_id, status="pending")
+            return _landscape(
+                req.topic,
+                client=client,
+                store=store,
+                embedder=embedder,
+                cache=cache,
+                budget=budget,
+            )
+        except (AgentError, StructuredOutputError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     @app.get("/api/landscape/{job_id}")
     def landscape_status(job_id: str) -> LandscapeStatus:
