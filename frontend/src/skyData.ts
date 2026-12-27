@@ -1,6 +1,6 @@
 import type { LandscapeResult, QueryResult } from "./api";
 import type { GraphData } from "./graphMerge";
-import { categoryColor, STAR_COLORS } from "./palette";
+import { categoryColor, INK, STAR_COLORS } from "./palette";
 import type { SkyMap } from "./sky";
 
 export const directionColor = (i: number) => STAR_COLORS[i % STAR_COLORS.length];
@@ -19,6 +19,30 @@ export function fromLandscape(result: LandscapeResult): SkyMap {
     ),
   };
 }
+
+// Adds the papers a wider search found to a map, as one more constellation. Papers already on the
+// map stay in their direction.
+export function withFound(map: SkyMap, found: QueryResult[]): SkyMap {
+  const have = new Set(map.papers.map((p) => p.id));
+  const fresh = foundPapers(found).filter((p) => !have.has(p.arxiv_id));
+  if (!fresh.length) return map;
+  const pairs = new Set<string>();
+  return {
+    clusters: map.clusters + 1,
+    papers: [
+      ...map.papers,
+      ...fresh.map((p) => ({ id: p.arxiv_id, title: p.title, cluster: map.clusters, color: INK })),
+    ],
+    links: [...map.links, ...found.flatMap((r) => r.links ?? [])].filter((l) => {
+      const pair = [l.source, l.target].sort().join("|");
+      return !pairs.has(pair) && pairs.add(pair);
+    }),
+  };
+}
+
+export const foundPapers = (found: QueryResult[]) => [
+  ...new Map(found.flatMap((r) => r.papers).map((p) => [p.arxiv_id, p])).values(),
+];
 
 export const answerGraph = (result: QueryResult): GraphData => ({
   nodes: result.papers.map((p) => ({ id: p.arxiv_id, title: p.title, category: p.primary_category })),
