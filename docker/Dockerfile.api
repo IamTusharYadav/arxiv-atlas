@@ -13,8 +13,14 @@ RUN PYTHONPATH=src python scripts/export_onnx.py /models
 
 # Runtime: AWS Lambda base + the api extra (onnxruntime, no torch). CMD names the Mangum handler.
 FROM public.ecr.aws/lambda/python:3.12
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml uv.lock README.md LICENSE ./
+# Install what the tests ran against. Resolving fresh here broke a deploy with no code at fault:
+# tokenizers 1.0 dropped a method the embedder calls, and only this image picked it up.
+RUN pip install --no-cache-dir uv \
+    && uv export --frozen --no-dev --no-emit-project --extra api -o requirements.txt \
+    && pip install --no-cache-dir -r requirements.txt \
+    && pip uninstall -y uv
 COPY src ./src
-RUN pip install --no-cache-dir ".[api]"
+RUN pip install --no-cache-dir --no-deps .
 COPY --from=builder /models ${LAMBDA_TASK_ROOT}/models
 CMD ["atlas_api.lambda_handler.handler"]
