@@ -33,6 +33,8 @@ api = [
     "fastapi>=0.115",
     "mangum>=0.18",
 ]
+# The ADR 0002 comparison arm. Deliberately not pulled by `api`: LangGraph never ships to Lambda.
+experiment = ["arxiv-atlas[agents]", "langgraph>=0.2"]
 
 [project.scripts]
 atlas-ingest = "atlas_ingest.pipeline:main"
@@ -80,6 +82,7 @@ module = [
     "sentence_transformers.*",
     "yaml",
     "langfuse.*",
+    "langgraph.*",
     "onnxruntime",
     "tokenizers",
     "boto3",
