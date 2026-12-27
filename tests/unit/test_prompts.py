@@ -6,6 +6,7 @@ from atlas_agents.bedrock import HAIKU, SONNET
 from atlas_agents.prompts import (
     CHECK,
     EXTRACTOR,
+    FOLLOWUP,
     LANDSCAPE,
     PLANNER,
     RERANKER,
@@ -14,7 +15,7 @@ from atlas_agents.prompts import (
     get,
 )
 
-ALL = [PLANNER, RERANKER, EXTRACTOR, SYNTHESIZER, CHECK]
+ALL = [PLANNER, RERANKER, EXTRACTOR, SYNTHESIZER, CHECK, FOLLOWUP]
 
 
 def test_every_card_binds_a_known_model_and_semver_version() -> None:
@@ -45,7 +46,7 @@ def test_prose_cards_carry_the_no_lineage_rail() -> None:
     # The corpus has similarity edges and no citation data, so a brief claiming one paper
     # builds on another is fabrication. It happened (adversarial-citation-counts scored
     # 1/1/1), which is why the rail is pinned rather than left to a future edit.
-    for card in (SYNTHESIZER, LANDSCAPE):
+    for card in (SYNTHESIZER, LANDSCAPE, FOLLOWUP):
         system = card.system.lower()
         assert "builds on" in system
         assert "citation" in system
