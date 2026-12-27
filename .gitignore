@@ -222,3 +222,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Internal working docs: notes to ourselves, never committed (ADRs under docs/adr/ are the exception).
+/CLAUDE.md
+/arxiv-atlas-execution-plan.md
+/docs/implementation-status.md
+/docs/frontend-design.md
+/docs/research-copilot-plan.md
