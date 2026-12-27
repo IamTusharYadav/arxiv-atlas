@@ -50,7 +50,7 @@ class Answer:
 
 
 @dataclass
-class _State:
+class LoopState:
     plan: Plan | None = None
     subqueries: list[str] = field(default_factory=list)
     papers: dict[str, ScoredPaper] = field(default_factory=dict)
@@ -76,7 +76,7 @@ def ask(
     budget_usd: float = BUDGET_USD,
     sink: StepSink | None = None,
 ) -> Answer:
-    state = _State()
+    state = LoopState()
 
     def task(ctx: RunContext) -> str | None:
         if state.plan is None:
@@ -106,7 +106,7 @@ def ask(
                 )
             return None
         if not last_round:
-            check = _check_evidence(client, ctx, plan.stop_criterion, evidence)
+            check = check_evidence(client, ctx, plan.stop_criterion, evidence)
             if not check.sufficient:
                 state.subqueries = check.refined_subqueries or plan.subqueries
                 return None
@@ -121,7 +121,7 @@ def ask(
             # Hand it back instead of throwing the run away. Only these two: an ungrounded
             # brief or a schema failure means the output itself is untrustworthy, so those
             # stay hard errors.
-            partial = _partial_answer(exc, state)
+            partial = partial_answer(exc, state)
             if partial is None:
                 raise
             trace_sink.set_output(partial.brief)
@@ -131,7 +131,7 @@ def ask(
     return Answer(brief=brief, papers=cited, trace=ctx.trace, cost_usd=ctx.spent_usd)
 
 
-def _partial_answer(exc: AgentError, state: _State) -> Answer | None:
+def partial_answer(exc: AgentError, state: LoopState) -> Answer | None:
     """Evidence gathered before a cap fired, assembled locally. No model call: the budget is
     exactly what ran out. None when nothing was gathered, where a bare failure is honest."""
     claims = [c for c in state.claims.values() if c.arxiv_id in state.papers]
@@ -151,7 +151,7 @@ def _partial_answer(exc: AgentError, state: _State) -> Answer | None:
     )
 
 
-def _check_evidence(
+def check_evidence(
     client: BedrockClient, ctx: RunContext, stop_criterion: str, claims: list[PaperClaims]
 ) -> EvidenceCheck:
     # Claims are extractor output derived from untrusted abstracts, so escape them here the
