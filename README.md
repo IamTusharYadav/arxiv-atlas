@@ -15,8 +15,8 @@ ingestion pipeline pulls new papers from arXiv (`cs.AI`, `cs.LG`, `cs.CL`), embe
 and links them into a semantic similarity graph in a vector database. On top of that graph, a
 framework-free agent loop running on AWS Bedrock powers two workflows:
 
-- **Map a topic** into a structured landscape: the major research directions, the papers worth
-  reading first, activity over time, and the open problems.
+- **Map a topic** into a structured landscape: the papers worth reading first, the major research
+  directions, how those directions connect, and the open problems.
 - **Ask a question** and get a synthesized brief in which every claim cites its paper, with the
   full agent trace attached.
 
@@ -36,6 +36,7 @@ page reports corpus size and live health.
 - [Results](#results)
 - [Why it is built this way](#why-it-is-built-this-way)
 - [Architecture](#architecture)
+- [The agent loop](#the-agent-loop)
 - [Tech stack](#tech-stack)
 - [Features](#features)
 - [Repository structure](#repository-structure)
@@ -52,12 +53,15 @@ The live application is at <https://atlas.tusharyadav.dev>.
 
 | Landing | Topic landscape | Cited answer |
 | --- | --- | --- |
-| ![Landing page with the Map a topic and Ask a question tabs](docs/assets/landing.png) | ![Topic landscape: where to start, open problems, and the research map](docs/assets/landscape.png) | ![Ask a question: a cited answer with its citation graph](docs/assets/answer.png) |
+| ![Landing page: a search box beside a saved topic drawn as six constellations](docs/assets/landing.png) | ![Topic landscape: the reading order drawn as a route across the star map](docs/assets/landscape.png) | ![A cited answer beside a star map of the papers it cites](docs/assets/answer.png) |
 
-**Map a topic** into a clustered landscape: the research directions, a reading order, the open
-problems, and an interactive research map. **Ask a question** and watch the pipeline work through
-it, then get a cited brief whose citations scroll to the referenced paper, with a graph of how the
-cited papers relate.
+The interface is a star map. Every paper is a star, every research direction a constellation, and a
+line means two papers have similar abstracts (never that one cites the other). **Map a topic** and
+loose stars gather into constellations as the agent finds and names the directions, following the
+job's real progress. The finished map then follows the reader: it draws the reading order as a
+route, moves into each direction as you reach it, and lights up the papers where directions meet.
+**Ask a question** and the cited papers become the sky, with every citation in the text tied to its
+star.
 
 ## MCP server
 
@@ -102,12 +106,12 @@ pairs: it found real cross-topic work when it existed, but fabricated confident 
 
 | Metric               | Baseline | Latest | Gate     |
 |----------------------|---------:|-------:|---------:|
-| Relevance            |     4.83 |   4.83 |   ≥ 4.53 |
-| Faithfulness         |     4.93 |   4.93 |   ≥ 4.63 |
-| Citation correctness |     4.97 |   4.97 | reported |
+| Relevance            |     4.83 |   4.70 |   ≥ 4.53 |
+| Faithfulness         |     4.93 |   5.00 |   ≥ 4.63 |
+| Citation correctness |     4.97 |   5.00 | reported |
 
-Thirty golden queries answered by the live agent and scored 1-5 by an LLM judge, 2026-07-23.
-Twenty-seven scored 5/5/5. A merge is blocked when a gated dimension falls more than 0.3 below the
+Thirty golden queries answered by the live agent and scored 1-5 by an LLM judge. The baseline is
+from 2026-07-23, the latest run from 2026-08-04. A merge is blocked when a gated dimension falls more than 0.3 below the
 baseline, which is where the gate column comes from; citation correctness is recorded but does not
 gate. The set includes adversarial, ambiguous, and out-of-scope cases on purpose, so the lowest
 scores come from honesty probes rather than topic questions.
@@ -118,8 +122,8 @@ ran to its cap and returned a partial that read as invented lineage. The scope g
 question by the kind of data it needs, not only by subject, which moved that query to 4/5/5 and
 cut it from $0.0107 to $0.0013.
 
-Corpus: 100,549 papers · median query cost $0.033 (p95 $0.090, hard cap $0.12) · median agent loop
-31.0s (p95 75.0s)
+Latest run: median query cost $0.033 (p95 $0.059, hard cap $0.12) · median agent loop 31.1s
+(p95 49.8s). Corpus: 156,515 papers on 2026-12-27, growing nightly.
 
 ## Why it is built this way
 
@@ -213,7 +217,7 @@ flowchart TB
     EXTR --> CHECK{"Check · Haiku<br/>stop criterion met?"}
     CHECK -->|"no: refine subqueries, loop"| RETR
     CHECK -->|yes| SYNTH["Synthesize · Sonnet<br/>cited brief"]
-    SYNTH --> ANS["Cited answer + citation graph"]
+    SYNTH --> ANS["Cited answer + links between cited papers"]
     RETR -. "no evidence, last round" .-> DECLINE
     CHECK -. "budget or iteration cap" .-> PARTIAL["Partial answer<br/>evidence assembled locally, no model call"]
 ```
@@ -253,7 +257,7 @@ citation lineage was caught and fixed.
 | Embedding model | `BAAI/bge-small-en-v1.5` (384-dim); `sentence-transformers` for ingestion, `onnxruntime` + `tokenizers` (INT8) for the query path |
 | Vector database | Qdrant (`qdrant-client`); `:memory:` locally, Qdrant Cloud in production |
 | State stores | Amazon DynamoDB (rate-limit, response cache, daily budget, async jobs) |
-| Frontend | React 18, Vite 5, TypeScript, `react-force-graph-2d`, `react-markdown` |
+| Frontend | React 18, Vite 5, TypeScript, a hand-written canvas star map, `react-markdown` |
 | Observability | Amazon CloudWatch alarms, Amazon SNS, AWS Budgets |
 | Infrastructure | AWS SAM / CloudFormation, Lambda (container image), API Gateway HTTP API, ECR, Amazon S3 (SAM artifacts), Caddy static host |
 | Data / numerics | NumPy, PyArrow |
@@ -263,18 +267,20 @@ citation lineage was caught and fixed.
 
 ## Features
 
-- **Topic landscapes.** Name a research area and get a clustered map of its directions, a reading
-  order, an activity-over-time chart, and a list of open problems, all cited.
+- **Topic landscapes.** Name a research area and get an overview, a reading order, its directions,
+  how they connect, and a list of open problems, all cited.
 - **Cited question answering.** Ask a pointed question and get a brief where every claim links to
-  the paper it came from, plus a citation graph of how the cited papers relate.
+  the paper it came from, plus a map of how similar the cited papers are to each other.
 - **Semantic graph, not citation graph.** Papers are linked by embedding similarity, so brand-new
   work is connected from day one instead of waiting for citations to accrue (see
   [ADR 0001](docs/adr/0001-scope.md)).
 - **Framework-free agent harness.** A hand-built plan/retrieve/rerank/read/verify/synthesize loop
   on AWS Bedrock, with no LangChain or LlamaIndex in the core path
   ([ADR 0002](docs/adr/0002-framework-free-harness.md)).
-- **Interactive graph UI.** Force-directed research maps, a per-paper neighborhood explorer, and
-  clickable in-page citations.
+- **Star map interface.** One canvas shared by every screen, whose camera follows the text. Pick any
+  star or citation to see the papers it is linked to, and pull in related ones from the corpus. The
+  text works without the map: everything on it is also a button or a list, and reduced-motion
+  settings are respected.
 - **Cost and reliability guards.** Per-IP rate limiting, a semantic response cache, a fail-closed
   daily budget guard, and an AWS monthly budget with email alerts, all fronting the model calls.
 - **Async job model.** Long agent runs return a job id immediately and are polled, surfacing live
@@ -303,7 +309,7 @@ citation lineage was caught and fixed.
 |                            rollback.sh
 |-- infra/                   SAM/CloudFormation template.yaml and atlas.caddyfile
 |-- docker/                  Dockerfile.api (container image for the query Lambda)
-|-- docs/                    ADRs (docs/adr/), implementation status, design notes
+|-- docs/                    ADRs (docs/adr/), the eval and LangGraph writeups, screenshots
 |-- models/                  Generated ONNX embedding model (gitignored; built by export_onnx.py)
 |-- .github/workflows/       ci.yml, deploy.yml, ingest.yml, evals.yml
 |-- pyproject.toml           Python project, dependencies, extras, and tool config
@@ -316,8 +322,6 @@ Notes:
 
 - `models/` is gitignored and generated on demand (see [Installation](#installation)); the
   Dockerfile builds it during the image build.
-- `frontend/README.md` is the default Vite template and is not project documentation; this file is
-  the authoritative README.
 
 <details>
 <summary><strong>Setup and local development</strong> (prerequisites, installation, environment variables, running, testing)</summary>
@@ -591,7 +595,7 @@ Check health:
 
 ```sh
 curl -sS https://<api>/api/status
-# -> {"status": "ok", "corpus_size": 98755}
+# -> {"status": "ok", "corpus_size": 156515}
 ```
 
 ## Ingestion pipeline
@@ -659,7 +663,7 @@ DynamoDB tables, CloudWatch alarms, an SNS topic, and an AWS monthly budget, all
 - **ECR** - stores the built Lambda image (`--resolve-image-repos`).
 - **S3** - SAM packaging artifacts (`--resolve-s3`).
 - **CloudWatch + SNS** - error and latency alarms notified by email.
-- **AWS Budgets** - a monthly spend cap with alerts at $10, $25, and the configured limit.
+- **AWS Budgets** - a monthly spend limit you choose, with email alerts on the way to it.
 
 ### One-time prerequisites
 
@@ -693,11 +697,11 @@ sam deploy -t .aws-sam/build/template.yaml \
     QdrantUrl="https://<your-qdrant>.cloud.qdrant.io" \
     QdrantApiKey="<your-qdrant-key>" \
     AlertEmail="you@example.com" \
-    MonthlyBudgetUsd=40
+    MonthlyBudgetUsd=<your-limit>
 ```
 
 Template parameters: `QdrantUrl`, `QdrantApiKey` (NoEcho), `OnnxDir` (default `/var/task/models`),
-`AlertEmail` (empty disables alarms and the budget), `MonthlyBudgetUsd` (default `40`), and
+`AlertEmail` (empty disables alarms and the budget), `MonthlyBudgetUsd`, and
 `AllowedOrigin` (default `https://atlas.tusharyadav.dev`; use `"*"` only for local frontend work).
 After a successful deploy, the stack outputs `ApiUrl` (the base URL) and `FunctionName`.
 
@@ -758,8 +762,11 @@ SSH_TARGET=user@tusharyadav.dev scripts/deploy_frontend.sh
 
 Architecture decisions are recorded in [`docs/adr/`](docs/adr/): scope
 ([0001](docs/adr/0001-scope.md)), the framework-free harness
-([0002](docs/adr/0002-framework-free-harness.md)), and the research-copilot pivot
-([0003](docs/adr/0003-research-copilot-pivot.md)).
+([0002](docs/adr/0002-framework-free-harness.md)), the research-copilot pivot
+([0003](docs/adr/0003-research-copilot-pivot.md)), the versioned MCP surface
+([0004](docs/adr/0004-versioned-mcp-surface.md)), the bridge tool that was cut
+([0005](docs/adr/0005-no-bridge-tool.md)), and the LangGraph comparison
+([0006](docs/adr/0006-langgraph-comparison.md)).
 
 ## Troubleshooting
 
