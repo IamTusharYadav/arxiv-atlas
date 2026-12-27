@@ -67,8 +67,10 @@ def follow_up(
         papers = _choose(question, paper_ids, selected, history, store=store, embedder=embedder)
         if not papers:
             raise AgentError("none of the papers on screen are in the collection any more")
-        ctx.record("select", f"{len(papers)} of {len(set(paper_ids))} papers on screen")
-        prompt = _prompt(question, papers, selected, screen, history)
+        # Papers cited earlier can come from another screen, so the total is of both.
+        total = len({*paper_ids, *(p.arxiv_id for p in papers)})
+        ctx.record("select", f"{len(papers)} of {total} papers on screen")
+        prompt = _prompt(question, papers, total, selected, screen, history)
         return _write(client, ctx, prompt, {p.arxiv_id for p in papers}), papers
 
     with query_trace(question) as trace_sink:
@@ -118,6 +120,7 @@ def _choose(
 def _prompt(
     question: str,
     papers: list[Paper],
+    total: int,
     selected: str | None,
     screen: str,
     history: Sequence[Turn],
@@ -141,6 +144,11 @@ def _prompt(
             for t in history
         )
         parts.append(f"<conversation>\n{turns}\n</conversation>")
+    if len(papers) < total:
+        parts.append(
+            f"The {len(papers)} papers below are the closest to the question out of {total} on "
+            "screen. The others were not read, so do not speak for them."
+        )
     parts += [paper_block(p.arxiv_id, p.title, p.abstract, _ABSTRACT_CHARS) for p in papers]
     parts.append(f"<question>{neutralize(question)}</question>")
     return "\n\n".join(parts)

@@ -51,6 +51,7 @@ def test_answers_from_the_papers_on_screen_in_one_call(
     assert len(fake.calls) == 1
     prompt = prompt_of(fake.calls[0])
     assert "Direction: pruning" in prompt
+    assert "were not read" not in prompt  # all three were
     assert all(i in prompt for i in IDS[:3])
     assert IDS[3] not in prompt
 
@@ -71,6 +72,7 @@ def test_a_large_screen_sends_only_the_closest_papers(
 
     prompt = prompt_of(fake.calls[0])
     assert prompt.count("<paper id=") == MAX_PAPERS
+    assert f"The {MAX_PAPERS} papers below are the closest to the question out of 30" in prompt
     assert IDS[-1] in prompt
 
 

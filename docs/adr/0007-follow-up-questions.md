@@ -20,7 +20,7 @@ Add `POST /api/followup`. It answers from the papers on the reader's screen and 
 - **No search and no loop.** The browser sends paper ids. The server reads those abstracts from the
   vector store, keeps the 12 closest to the question, and makes one Sonnet call. The open paper and
   papers cited earlier in the conversation keep their place, so "the second one" still means
-  something.
+  something. When some papers were left unread, both the model and the reader are told.
 - **The server keeps no conversation.** The browser holds it and sends the last three turns with
   each question. A refresh forgets it. The job row that carries a question to the worker expires
   after a day, like every other job.
@@ -37,10 +37,10 @@ Add `POST /api/followup`. It answers from the papers on the reader's screen and 
 
 ## Consequences
 
-A follow-up should cost 1 to 2 cents. That is an estimate from the synthesizer's token counts, not
-a measurement.
+The first three live follow-ups cost $0.017 to $0.019 each and took 3 to 10 seconds, against $0.03
+to $0.07 and about 30 seconds for a full question. Three questions are a smoke test, not a benchmark.
 
-Quality is not measured either. The golden set covers full questions only, so the citation check
+Quality is not measured. The golden set covers full questions only, so the citation check
 guards against invented sources but not against a weak answer. Follow-up cases belong in the golden
 set before this prompt is tuned.
 

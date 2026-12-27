@@ -7,6 +7,7 @@ import {
   postFollowUp,
   postQuery,
   type QueryResult,
+  type TraceStep,
 } from "./api";
 import { citedIds, CitedMarkdown } from "./citations";
 import CiteMark from "./CiteMark";
@@ -28,6 +29,7 @@ interface Turn {
   answer?: string;
   error?: string;
   covered?: boolean;
+  read?: string; // set when only some of the papers on screen were read
   standalone?: string;
 }
 
@@ -35,6 +37,13 @@ interface Turn {
 const MAX_TEXT = 6000;
 const MAX_PAPERS = 200;
 const MAX_HISTORY = 3;
+
+// A crowded screen is only partly read, and the answer should say so.
+function readNote(trace: TraceStep[]): string | undefined {
+  const m = trace.find((s) => s.step === "select")?.summary.match(/^(\d+) of (\d+)/);
+  if (!m || m[1] === m[2]) return undefined;
+  return `From the ${m[1]} papers closest to your question, out of ${m[2]} on screen`;
+}
 
 // Asks about whatever is on screen. The conversation lives here and nowhere else, so it is gone
 // when the page is.
@@ -122,7 +131,12 @@ export default function FollowUp({
         );
         if (!result) return;
         answer = result.answer;
-        update({ answer, covered: result.covered, standalone: result.standalone_question });
+        update({
+          answer,
+          covered: result.covered,
+          standalone: result.standalone_question,
+          read: readNote(result.trace),
+        });
       }
       onLight(citedIds([answer]));
     } catch (err) {
@@ -164,7 +178,7 @@ export default function FollowUp({
                     </CitedMarkdown>
                   </div>
                   <p className="hint">
-                    {t.everywhere ? "From a search of all papers" : "From the papers on screen"}
+                    {t.everywhere ? "From a search of all papers" : (t.read ?? "From the papers on screen")}
                   </p>
                 </>
               ) : t.error !== undefined ? (
