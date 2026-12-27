@@ -61,7 +61,8 @@ loose stars gather into constellations as the agent finds and names the directio
 job's real progress. The finished map then follows the reader: it draws the reading order as a
 route, moves into each direction as you reach it, and lights up the papers where directions meet.
 **Ask a question** and the cited papers become the sky, with every citation in the text tied to its
-star.
+star. On either page you can **keep asking**: a follow-up is answered from the papers in view, and
+the ones it cites light up.
 
 ## MCP server
 
@@ -271,6 +272,9 @@ citation lineage was caught and fixed.
   how they connect, and a list of open problems, all cited.
 - **Cited question answering.** Ask a pointed question and get a brief where every claim links to
   the paper it came from, plus a map of how similar the cited papers are to each other.
+- **Follow-up questions.** Ask about the map, the direction or the paper you are reading. The answer
+  draws only on those papers and says when they are not enough, with a full search one click away.
+  Conversations are never stored ([ADR 0007](docs/adr/0007-follow-up-questions.md)).
 - **Semantic graph, not citation graph.** Papers are linked by embedding similarity, so brand-new
   work is connected from day one instead of waiting for citations to accrue (see
   [ADR 0001](docs/adr/0001-scope.md)).
@@ -470,7 +474,8 @@ uv run --with 'optimum[onnxruntime]' python scripts/export_onnx.py models
 
 # 2. Fill .env with QDRANT_URL (a populated Qdrant Cloud URL) + AWS credentials
 
-# 3. Start the local API (async job path + in-memory cache), on http://127.0.0.1:8000
+# 3. Start the local API (async job path + in-memory cache), on http://127.0.0.1:8000.
+#    Set PORT to use another port.
 uv run --with uvicorn python scripts/dev_api.py
 ```
 
@@ -542,6 +547,8 @@ origin.
 | `GET /api/query/{job_id}` | Poll an async question job for progress and the final result. |
 | `POST /api/landscape` | Map a topic. Returns `200` (cache hit) or `202` with a `job_id`. |
 | `GET /api/landscape/{job_id}` | Poll an async landscape job. |
+| `POST /api/followup` | Ask about given papers (`paper_ids`), with optional `selected`, `screen` and `history`. Returns `202` with a `job_id`. |
+| `GET /api/followup/{job_id}` | Poll an async follow-up job. |
 | `GET /api/graph/{arxiv_id}` | The similarity neighborhood of one paper. |
 | `GET /api/status` | Health and live corpus size. |
 
@@ -765,8 +772,9 @@ Architecture decisions are recorded in [`docs/adr/`](docs/adr/): scope
 ([0002](docs/adr/0002-framework-free-harness.md)), the research-copilot pivot
 ([0003](docs/adr/0003-research-copilot-pivot.md)), the versioned MCP surface
 ([0004](docs/adr/0004-versioned-mcp-surface.md)), the bridge tool that was cut
-([0005](docs/adr/0005-no-bridge-tool.md)), and the LangGraph comparison
-([0006](docs/adr/0006-langgraph-comparison.md)).
+([0005](docs/adr/0005-no-bridge-tool.md)), the LangGraph comparison
+([0006](docs/adr/0006-langgraph-comparison.md)), and follow-up questions
+([0007](docs/adr/0007-follow-up-questions.md)).
 
 ## Troubleshooting
 
