@@ -1,6 +1,5 @@
 import history from "../../evals/history.json";
-import { SERIES } from "./palette";
-import { useDarkMode } from "./useDarkMode";
+import { STAR_COLORS as colors } from "./palette";
 
 type Run = {
   timestamp: string;
@@ -34,8 +33,6 @@ const day = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 export default function EvalHistory() {
-  const dark = useDarkMode();
-  const colors = SERIES[dark ? "dark" : "light"];
   const latest = runs[runs.length - 1];
   if (!latest) return null;
 

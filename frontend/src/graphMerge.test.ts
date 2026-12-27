@@ -37,7 +37,7 @@ describe("merge", () => {
     expect(second.capped).toBe(false);
   });
 
-  it("keeps node object identity across merges so the layout is preserved", () => {
+  it("keeps the papers already shown when it adds more", () => {
     const first = merge(empty, resp("a", ["b"])).data;
     const nodeB = first.nodes.find((n) => n.id === "b");
     const second = merge(first, resp("b", ["c"])).data;
@@ -53,8 +53,8 @@ describe("merge", () => {
     expect(data.links).toHaveLength(3);
     for (const l of data.links) {
       const ids = data.nodes.map((n) => n.id);
-      expect(ids).toContain(typeof l.source === "string" ? l.source : l.source.id);
-      expect(ids).toContain(typeof l.target === "string" ? l.target : l.target.id);
+      expect(ids).toContain(l.source);
+      expect(ids).toContain(l.target);
     }
   });
 });

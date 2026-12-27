@@ -29,7 +29,7 @@ export default function StatusPage() {
 
   return (
     <section className="card status-page">
-      <h2>Status</h2>
+      <h1>Status</h1>
       <dl>
         <dt>Query API</dt>
         <dd>
@@ -69,7 +69,7 @@ export default function StatusPage() {
           saved example runs are served instead.
         </dd>
       </dl>
-      <h3>Answer quality over time</h3>
+      <h2>Answer quality over time</h2>
       <EvalHistory />
     </section>
   );

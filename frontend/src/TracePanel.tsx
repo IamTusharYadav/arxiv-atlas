@@ -19,12 +19,12 @@ const stageName = (step: string): string => STAGE_NAMES[step] ?? stepLabel(step)
 
 // A plain-language walk-through of how the answer was produced, in a collapsed panel for the
 // curious. Token counts and cost stay out of it: those are diagnostics, not part of the answer.
-export default function TracePanel({ trace }: { trace: TraceStep[] }) {
+export default function TracePanel({ trace, what }: { trace: TraceStep[]; what: string }) {
   if (trace.length === 0) return null;
   return (
-    <details className="card trace">
+    <details className="trace">
       <summary>
-        How this answer was made
+        How this {what} was made
         <span className="trace-meta">{trace.length} steps</span>
       </summary>
       <ol className="trace-steps">

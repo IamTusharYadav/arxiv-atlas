@@ -1,5 +1,6 @@
-import type { QueryResult } from "./api";
+import type { LandscapeResult, QueryResult } from "./api";
 import runs from "./demoRuns.json";
+import saved from "./savedMap.json";
 
 // Real answers captured from the live API against the 98k corpus, not written by hand. They are
 // only ever shown behind an explicit "saved example" banner, so a demo answer is never mistaken
@@ -10,6 +11,9 @@ export interface DemoRun {
 }
 
 export const DEMO_RUNS: DemoRun[] = runs as DemoRun[];
+
+// One landscape captured the same way, drawn on the landing page. Always labelled as saved.
+export const SAVED_MAP: { captured: string; result: LandscapeResult } = saved;
 
 // Word overlap, not embeddings: the fallback only needs to beat "show the first one" when the
 // visitor's question happens to resemble a saved one, and the client has no embedder.

@@ -1,0 +1,1746 @@
+{
+ "captured": "2026-12-27",
+ "result": {
+  "topic": "efficient inference for large language models",
+  "overview": "Efficient inference for large language models (LLMs) is the study of how to reduce the computational cost, memory footprint, and latency of deploying large neural language models without significantly degrading their quality. This matters because modern LLMs are expensive to serve at scale: sequential token generation, quadratic attention complexity, and growing key-value caches all create bottlenecks [2612.27335]. Research spans the full stack, from architectural redesigns of attention [2601.17334][2512.03377] to aggressive model compression via pruning and quantization [2606.07819][2610.06026], all the way down to system-level concerns like tokenization throughput [2610.13325] and speculative-decoding scheduling [2612.04294].\n\nThese directions share the goal of reducing cost but attack different parts of the pipeline and sometimes pull in opposite directions. Compression methods (pruning and quantization) aim to shrink models offline [2603.18426], while inference-time techniques like speculative decoding and token-level routing target runtime efficiency [2610.12242][2612.04294]. Attention redesigns seek to reduce the quadratic cost of the core operator [2601.17334], yet sparse attention post-training shows that even dense pretrained models can be made sparse cheaply [2512.05865]. Evaluation frameworks are still catching up: existing metrics struggle to capture efficiency trade-offs across diverse hardware and optimization combinations [2511.08066][2508.00305], which makes it difficult to know which combination of techniques actually wins in practice. Tokenization, long treated as negligible, is now recognized as a real bottleneck in prefix-cached serving [2610.13325][2612.28884], showing how system-level concerns can surface unexpectedly as other bottlenecks are resolved.",
+  "key_ideas": [
+   "Sparse and sub-quadratic attention: Reducing the O(L²) cost of standard self-attention—either by pruning edges post-training or redesigning the operator—directly cuts the dominant runtime cost for long contexts [2512.05865][2601.17334].",
+   "Joint pruning and quantization: Compressing models by co-optimizing weight sparsity and bit-width together, rather than sequentially, exploits interdependencies that separate pipelines miss [2606.07819][2610.06026].",
+   "Speculative decoding with scheduling awareness: Small draft models generate candidate tokens for a large verifier, but batch-level externalities and latency jitter require careful scheduling policies to deliver consistent SLO compliance [2612.04294][2611.18392].",
+   "Token-level routing: Routing individual tokens or requests to different models based on difficulty and cost, rather than assigning whole sessions to one model, pushes efficiency further along the cost-quality frontier [2610.12242][2612.09187].",
+   "GPU-accelerated tokenization: As prefix caching eliminates most prefill cost, tokenization on the CPU becomes the new bottleneck; moving it to GPU restores balanced throughput [2610.13325][2612.28884].",
+   "Rigorous efficiency metrics: Measuring inference efficiency requires going beyond throughput numbers to metrics that capture quality per compute across hardware and context lengths [2511.08066][2508.00305]."
+  ],
+  "directions": [
+   {
+    "name": "Transformer attention mechanism design",
+    "problem": "Standard transformer attention mechanisms suffer from computational inefficiency, low-rank bottlenecks, and suboptimal information flow patterns that limit performance on long sequences and large models.",
+    "papers": [
+     {
+      "arxiv_id": "2512.05865",
+      "title": "Interpretable Transformers with Sparse Attention Post-training",
+      "primary_category": "cs.LG",
+      "published_month": "2025-12"
+     },
+     {
+      "arxiv_id": "2603.07162",
+      "title": "Spectral Conditioning of Attention Improves Transformer Performance",
+      "primary_category": "cs.LG",
+      "published_month": "2026-03"
+     },
+     {
+      "arxiv_id": "2606.09951",
+      "title": "Hasse Diagrams for Attention: A Partial Order Framework for Designing Transformer Masks",
+      "primary_category": "cs.LG",
+      "published_month": "2026-06"
+     },
+     {
+      "arxiv_id": "2508.02546",
+      "title": "What are you sinking? A geometric approach on attention sink",
+      "primary_category": "cs.LG",
+      "published_month": "2025-08"
+     },
+     {
+      "arxiv_id": "2601.17334",
+      "title": "Power-based Partial Attention: Bridging Linear-Complexity and Full Attention",
+      "primary_category": "cs.LG",
+      "published_month": "2026-01"
+     },
+     {
+      "arxiv_id": "2511.06818",
+      "title": "Learning to Focus: Focal Attention for Selective and Scalable Transformers",
+      "primary_category": "cs.CL",
+      "published_month": "2025-11"
+     },
+     {
+      "arxiv_id": "2512.03377",
+      "title": "Nexus: Higher-Order Attention Mechanisms in Transformers",
+      "primary_category": "cs.CL",
+      "published_month": "2025-12"
+     },
+     {
+      "arxiv_id": "2604.10791",
+      "title": "Position-Agnostic Pre-Projection for Transformer Attention: Nonlinear Feature Construction and Content Skip Before Q/K/V",
+      "primary_category": "cs.CL",
+      "published_month": "2026-04"
+     },
+     {
+      "arxiv_id": "2511.11579",
+      "title": "Decoupling Positional and Symbolic Attention Behavior in Transformers",
+      "primary_category": "cs.LG",
+      "published_month": "2025-10"
+     },
+     {
+      "arxiv_id": "2605.24059",
+      "title": "Spectral Probe-Circuits: A Three-Step Recipe for Identifying Attention-Head Circuits in Pretrained Transformers",
+      "primary_category": "cs.LG",
+      "published_month": "2026-05"
+     },
+     {
+      "arxiv_id": "2606.17830",
+      "title": "Functional Equivalence in Attention: A Comprehensive Study with Applications to Linear Mode Connectivity",
+      "primary_category": "cs.LG",
+      "published_month": "2026-06"
+     },
+     {
+      "arxiv_id": "2602.23057",
+      "title": "Affine-Scaled Attention: Towards Flexible and Stable Transformer Attention",
+      "primary_category": "cs.CL",
+      "published_month": "2026-02"
+     },
+     {
+      "arxiv_id": "2605.08453",
+      "title": "Sink vs. diagonal patterns as mechanisms for attention switch and oversmoothing prevention",
+      "primary_category": "cs.LG",
+      "published_month": "2026-05"
+     },
+     {
+      "arxiv_id": "2605.28384",
+      "title": "Meta-Attention: Bayesian Per-Token Routing for Efficient Transformer Inference",
+      "primary_category": "cs.LG",
+      "published_month": "2026-05"
+     },
+     {
+      "arxiv_id": "2510.21956",
+      "title": "Transformer Based Linear Attention with Optimized GPU Kernel Implementation",
+      "primary_category": "cs.LG",
+      "published_month": "2025-10"
+     },
+     {
+      "arxiv_id": "2509.15448",
+      "title": "Hierarchical Self-Attention: Generalizing Neural Attention Mechanics to Multi-Scale Problems",
+      "primary_category": "cs.LG",
+      "published_month": "2025-09"
+     },
+     {
+      "arxiv_id": "2603.27153",
+      "title": "Preconditioned Attention: Enhancing Efficiency in Transformers",
+      "primary_category": "cs.LG",
+      "published_month": "2026-03"
+     },
+     {
+      "arxiv_id": "2611.30349",
+      "title": "Toward a Theoretical Understanding of Transformer Attention: Bayesian Estimation and Predictive Sufficiency",
+      "primary_category": "cs.LG",
+      "published_month": "2026-11"
+     },
+     {
+      "arxiv_id": "2509.16058",
+      "title": "Attention Schema-based Attention Control (ASAC): A Cognitive-Inspired Approach for Attention Management in Transformers",
+      "primary_category": "cs.AI",
+      "published_month": "2025-09"
+     },
+     {
+      "arxiv_id": "2612.30526",
+      "title": "A Laboratory Model for Studying a Simplified Transformer II",
+      "primary_category": "cs.LG",
+      "published_month": "2026-12"
+     },
+     {
+      "arxiv_id": "2510.06949",
+      "title": "Grouped Differential Attention",
+      "primary_category": "cs.LG",
+      "published_month": "2025-10"
+     },
+     {
+      "arxiv_id": "2601.03329",
+      "title": "Attention mechanisms in neural networks",
+      "primary_category": "cs.LG",
+      "published_month": "2026-01"
+     },
+     {
+      "arxiv_id": "2509.16875",
+      "title": "Towards Interpretable and Efficient Attention: Compressing All by Contracting a Few",
+      "primary_category": "cs.LG",
+      "published_month": "2025-09"
+     },
+     {
+      "arxiv_id": "2603.18029",
+      "title": "Engineering Verifiable Modularity in Transformers via Per-Layer Supervision",
+      "primary_category": "cs.LG",
+      "published_month": "2026-03"
+     },
+     {
+      "arxiv_id": "2507.20453",
+      "title": "Your Attention Matters: to Improve Model Robustness to Noise and Spurious Correlations",
+      "primary_category": "cs.LG",
+      "published_month": "2025-07"
+     }
+    ],
+    "representative_ids": [
+     "2512.05865",
+     "2601.17334",
+     "2512.03377"
+    ]
+   },
+   {
+    "name": "Joint pruning and quantization",
+    "problem": "Existing methods apply pruning and quantization separately or sequentially, failing to co-optimize their balance and exploit interdependencies, leading to suboptimal compression of large language models.",
+    "papers": [
+     {
+      "arxiv_id": "2606.07819",
+      "title": "Joint Structural Pruning and Mixed-Precision Quantization for LLM Compression",
+      "primary_category": "cs.AI",
+      "published_month": "2026-06"
+     },
+     {
+      "arxiv_id": "2610.06026",
+      "title": "Differentiable Bit-Widths: Co-optimizing Pruning and Quantization via SVD for Ultra-Efficient LLM Compression",
+      "primary_category": "cs.CL",
+      "published_month": "2026-10"
+     },
+     {
+      "arxiv_id": "2608.24070",
+      "title": "Compression Trinity: Exploring Sparsity, Quantization, and Low-Rank Approximations for LLM Compression",
+      "primary_category": "cs.AI",
+      "published_month": "2026-08"
+     },
+     {
+      "arxiv_id": "2509.14230",
+      "title": "NIRVANA: Structured Pruning Reimagined for Large Language Model Compression",
+      "primary_category": "cs.LG",
+      "published_month": "2025-09"
+     },
+     {
+      "arxiv_id": "2603.18426",
+      "title": "Prune-then-Quantize or Quantize-then-Prune? Understanding the Impact of Compression Order in Joint Model Compression",
+      "primary_category": "cs.AI",
+      "published_month": "2026-03"
+     },
+     {
+      "arxiv_id": "2602.18420",
+      "title": "SPQ: An Ensemble Technique for Large Language Model Compression",
+      "primary_category": "cs.CL",
+      "published_month": "2026-02"
+     },
+     {
+      "arxiv_id": "2512.12981",
+      "title": "CoDeQ: Compression with a Dead-Zone Quantizer for Differentiable Joint Pruning--Quantization",
+      "primary_category": "cs.LG",
+      "published_month": "2025-12"
+     },
+     {
+      "arxiv_id": "2605.02404",
+      "title": "Statistically-Lossless Quantization of Large Language Models",
+      "primary_category": "cs.LG",
+      "published_month": "2026-05"
+     },
+     {
+      "arxiv_id": "2508.02322",
+      "title": "CAMERA: Multi-Matrix Joint Compression for MoE Models via Micro-Expert Redundancy Analysis",
+      "primary_category": "cs.CL",
+      "published_month": "2025-08"
+     },
+     {
+      "arxiv_id": "2509.11177",
+      "title": "Optimal Brain Restoration for Joint Quantization and Sparsification of LLMs",
+      "primary_category": "cs.CL",
+      "published_month": "2025-09"
+     },
+     {
+      "arxiv_id": "2512.06288",
+      "title": "Theoretical Compression Bounds for Wide Multilayer Perceptrons",
+      "primary_category": "cs.LG",
+      "published_month": "2025-12"
+     },
+     {
+      "arxiv_id": "2511.19495",
+      "title": "A Systematic Study of Compression Ordering for Large Language Models",
+      "primary_category": "cs.LG",
+      "published_month": "2025-11"
+     },
+     {
+      "arxiv_id": "2604.02816",
+      "title": "QAPruner: Quantization-Aware Vision Token Pruning for Multimodal Large Language Models",
+      "primary_category": "cs.CV",
+      "published_month": "2026-04"
+     },
+     {
+      "arxiv_id": "2612.18252",
+      "title": "DartMoQP: A Unified Framework for Mixed-Precision Quantization and Pruning of Mixture-of-Experts Models",
+      "primary_category": "cs.AI",
+      "published_month": "2026-12"
+     },
+     {
+      "arxiv_id": "2602.21233",
+      "title": "AngelSlim: A more accessible, comprehensive, and efficient toolkit for large model compression",
+      "primary_category": "cs.LG",
+      "published_month": "2026-02"
+     },
+     {
+      "arxiv_id": "2601.21219",
+      "title": "Soft Quantization: Model Compression Via Weight Coupling",
+      "primary_category": "cs.LG",
+      "published_month": "2026-01"
+     },
+     {
+      "arxiv_id": "2510.08999",
+      "title": "SQS: Bayesian DNN Compression through Sparse Quantized Sub-distributions",
+      "primary_category": "cs.LG",
+      "published_month": "2025-10"
+     },
+     {
+      "arxiv_id": "2606.18304",
+      "title": "Attribution-Guided and Coverage-Maximized Pruning for Structural MoE Compression",
+      "primary_category": "cs.LG",
+      "published_month": "2026-06"
+     },
+     {
+      "arxiv_id": "2603.16105",
+      "title": "Frequency Matters: Fast Model-Agnostic Data Curation for Pruning and Quantization",
+      "primary_category": "cs.CL",
+      "published_month": "2026-03"
+     },
+     {
+      "arxiv_id": "2608.15693",
+      "title": "Large Models for Small Devices: Recent Advances and Empirical Analysis of Edge AI Deployment",
+      "primary_category": "cs.AI",
+      "published_month": "2026-08"
+     },
+     {
+      "arxiv_id": "2508.13836",
+      "title": "One Shot vs. Iterative: Rethinking Pruning Strategies for Model Compression",
+      "primary_category": "cs.LG",
+      "published_month": "2025-08"
+     },
+     {
+      "arxiv_id": "2603.26595",
+      "title": "PQuantML: A Tool for End-to-End Hardware-aware Model Compression",
+      "primary_category": "cs.LG",
+      "published_month": "2026-03"
+     },
+     {
+      "arxiv_id": "2606.01074",
+      "title": "When Is 0.1% Enough? Analyzing the Combined Effects of Dimensionality Reduction and Quantization on Text Embedding Compression",
+      "primary_category": "cs.CL",
+      "published_month": "2026-05"
+     },
+     {
+      "arxiv_id": "2512.05987",
+      "title": "Adaptive Dataset Quantization: A New Direction for Dataset Pruning",
+      "primary_category": "cs.CV",
+      "published_month": "2025-11"
+     },
+     {
+      "arxiv_id": "2510.22058",
+      "title": "Pruning and Quantization Impact on Graph Neural Networks",
+      "primary_category": "cs.LG",
+      "published_month": "2025-10"
+     }
+    ],
+    "representative_ids": [
+     "2606.07819",
+     "2610.06026",
+     "2603.18426"
+    ]
+   },
+   {
+    "name": "LLM inference efficiency evaluation",
+    "problem": "Existing metrics and benchmarks for evaluating large language model inference efficiency lack rigor across diverse hardware, model sizes, and optimization techniques, making it difficult to systematically compare compression, acceleration, and resource consumption trade-offs.",
+    "papers": [
+     {
+      "arxiv_id": "2612.27335",
+      "title": "Model Compression and Inference Acceleration for Large Language Models: A Survey",
+      "primary_category": "cs.LG",
+      "published_month": "2026-12"
+     },
+     {
+      "arxiv_id": "2508.00305",
+      "title": "Systematic Evaluation of Optimization Techniques for Long-Context Language Models",
+      "primary_category": "cs.CL",
+      "published_month": "2025-08"
+     },
+     {
+      "arxiv_id": "2609.12475",
+      "title": "Zipbench: Low-Cost Framework for Compressing Comprehensive Benchmarks of Large Language Models",
+      "primary_category": "cs.CL",
+      "published_month": "2026-09"
+     },
+     {
+      "arxiv_id": "2511.08066",
+      "title": "Information Capacity: Evaluating the Efficiency of Large Language Models via Text Compression",
+      "primary_category": "cs.AI",
+      "published_month": "2025-11"
+     },
+     {
+      "arxiv_id": "2602.07909",
+      "title": "SparseEval: Efficient Evaluation of Large Language Models by Sparse Optimization",
+      "primary_category": "cs.CL",
+      "published_month": "2026-02"
+     },
+     {
+      "arxiv_id": "2510.25817",
+      "title": "A Survey on Efficient Large Language Model Training: From Data-centric Perspectives",
+      "primary_category": "cs.CL",
+      "published_month": "2025-10"
+     },
+     {
+      "arxiv_id": "2603.21301",
+      "title": "Enhancing reasoning accuracy in large language models during inference time",
+      "primary_category": "cs.CL",
+      "published_month": "2026-03"
+     },
+     {
+      "arxiv_id": "2603.21389",
+      "title": "Task-Specific Efficiency Analysis: When Small Language Models Outperform Large Language Models",
+      "primary_category": "cs.CL",
+      "published_month": "2026-03"
+     },
+     {
+      "arxiv_id": "2605.18331",
+      "title": "Prune, Update and Trim: Robust Structured Pruning for Large Language Models",
+      "primary_category": "cs.LG",
+      "published_month": "2026-05"
+     },
+     {
+      "arxiv_id": "2511.16691",
+      "title": "Reproducibility Report: Test-Time Training on Nearest Neighbors for Large Language Models",
+      "primary_category": "cs.CL",
+      "published_month": "2025-11"
+     },
+     {
+      "arxiv_id": "2512.20612",
+      "title": "Making Large Language Models Efficient Dense Retrievers",
+      "primary_category": "cs.IR",
+      "published_month": "2025-12"
+     },
+     {
+      "arxiv_id": "2611.03966",
+      "title": "Stacking-Based Weighting for Large Language Bayes in M-Open Settings",
+      "primary_category": "cs.LG",
+      "published_month": "2026-11"
+     },
+     {
+      "arxiv_id": "2611.36539",
+      "title": "Backtracking with Linear-in-Depth Search-Space Growth: Width-Limited Tree Search for Large Language Models",
+      "primary_category": "cs.LG",
+      "published_month": "2026-11"
+     },
+     {
+      "arxiv_id": "2604.15488",
+      "title": "FineSteer: A Unified Framework for Fine-Grained Inference-Time Steering in Large Language Models",
+      "primary_category": "cs.LG",
+      "published_month": "2026-04"
+     },
+     {
+      "arxiv_id": "2405.04065",
+      "title": "FlashBack: Efficient Retrieval-Augmented Language Modeling for Fast Inference",
+      "primary_category": "cs.CL",
+      "published_month": "2024-05"
+     },
+     {
+      "arxiv_id": "2511.22955",
+      "title": "Experts are all you need: A Composable Framework for Large Language Model Inference",
+      "primary_category": "cs.LG",
+      "published_month": "2025-11"
+     },
+     {
+      "arxiv_id": "2605.16928",
+      "title": "Full Attention Strikes Back: Transferring Full Attention into Sparse within Hundred Training Steps",
+      "primary_category": "cs.CL",
+      "published_month": "2026-05"
+     },
+     {
+      "arxiv_id": "2509.01190",
+      "title": "Efficient Large Language Models with Zero-Shot Adjustable Acceleration",
+      "primary_category": "cs.CL",
+      "published_month": "2025-09"
+     },
+     {
+      "arxiv_id": "2507.19595",
+      "title": "Efficient Attention Mechanisms for Large Language Models: A Survey",
+      "primary_category": "cs.CL",
+      "published_month": "2025-07"
+     },
+     {
+      "arxiv_id": "2510.19506",
+      "title": "Lookahead Routing for Large Language Models",
+      "primary_category": "cs.CL",
+      "published_month": "2025-10"
+     },
+     {
+      "arxiv_id": "2608.25761",
+      "title": "Beam Search, Self-Consistency, and the Limits of Inference-Time Scaling for Grammar-Constrained Text-to-SQL in Small Language Models",
+      "primary_category": "cs.CL",
+      "published_month": "2026-08"
+     },
+     {
+      "arxiv_id": "2508.08300",
+      "title": "LLM-BI: Towards Fully Automated Bayesian Inference with Large Language Models",
+      "primary_category": "cs.AI",
+      "published_month": "2025-08"
+     },
+     {
+      "arxiv_id": "2509.13695",
+      "title": "Can Large Language Models Robustly Perform Natural Language Inference for Japanese Comparatives?",
+      "primary_category": "cs.CL",
+      "published_month": "2025-09"
+     },
+     {
+      "arxiv_id": "2605.14036",
+      "title": "Enhanced and Efficient Reasoning in Large Learning Models",
+      "primary_category": "cs.AI",
+      "published_month": "2026-05"
+     },
+     {
+      "arxiv_id": "2606.19264",
+      "title": "Structured Inference with Large Language Gibbs",
+      "primary_category": "cs.LG",
+      "published_month": "2026-06"
+     }
+    ],
+    "representative_ids": [
+     "2612.27335",
+     "2508.00305",
+     "2511.08066"
+    ]
+   },
+   {
+    "name": "GPU-accelerated tokenization pipeline",
+    "problem": "Tokenization becomes a critical bottleneck in LLM serving as prefix caching and efficient inference shift computational costs from decoding to the tokenization stage, requiring GPU acceleration to handle full-scale throughput and latency requirements.",
+    "papers": [
+     {
+      "arxiv_id": "2610.13325",
+      "title": "Taking Tokenization off the Host for Agentic LLM Serving",
+      "primary_category": "cs.DC",
+      "published_month": "2026-10"
+     },
+     {
+      "arxiv_id": "2612.28884",
+      "title": "SieveTok: Stateless, Exact GPU Tokenization for Batch and Online Workloads",
+      "primary_category": "cs.DC",
+      "published_month": "2026-12"
+     },
+     {
+      "arxiv_id": "2609.12303",
+      "title": "Breaking the Token Ceiling: Distilling Smaller, Stronger Byte Models",
+      "primary_category": "cs.CL",
+      "published_month": "2026-09"
+     },
+     {
+      "arxiv_id": "2510.02758",
+      "title": "TokenFlow: Responsive LLM Text Streaming Serving under Request Burst via Preemptive Scheduling",
+      "primary_category": "cs.LG",
+      "published_month": "2025-10"
+     },
+     {
+      "arxiv_id": "2601.19739",
+      "title": "TokenSeek: Memory Efficient Fine Tuning via Instance-Aware Token Ditching",
+      "primary_category": "cs.CL",
+      "published_month": "2026-01"
+     },
+     {
+      "arxiv_id": "2610.19139",
+      "title": "Online Tokenization with Optimal Delay in Linear Time",
+      "primary_category": "cs.DS",
+      "published_month": "2026-10"
+     },
+     {
+      "arxiv_id": "2610.16730",
+      "title": "Queue-Aware Token Communications: Bridging AI Representation and Wireless Service",
+      "primary_category": "cs.AI",
+      "published_month": "2026-10"
+     },
+     {
+      "arxiv_id": "2609.18112",
+      "title": "Token Latency Fairness: Performance Isolation for Multi-Tenant LLM Serving",
+      "primary_category": "cs.DC",
+      "published_month": "2026-09"
+     },
+     {
+      "arxiv_id": "2606.24616",
+      "title": "AI Tokenomics: The Economics of Tokens, Computation, and Pricing in Foundation Models",
+      "primary_category": "cs.AI",
+      "published_month": "2026-06"
+     }
+    ],
+    "representative_ids": [
+     "2610.13325",
+     "2612.28884",
+     "2610.19139"
+    ]
+   },
+   {
+    "name": "Speculative decoding scheduling",
+    "problem": "Speculative decoding in LLM serving creates performance overhead when draft token acceptance varies across requests in a batch, causing latency jitter and inefficient resource utilization under tight SLO constraints.",
+    "papers": [
+     {
+      "arxiv_id": "2612.04294",
+      "title": "Cadence: Regulating the Speculation Externality in LLM Serving",
+      "primary_category": "cs.DC",
+      "published_month": "2026-12"
+     },
+     {
+      "arxiv_id": "2610.40287",
+      "title": "Only Accepted Tokens Count: An Energy Accounting of Speculative Decoding Under Latency Targets",
+      "primary_category": "cs.DC",
+      "published_month": "2026-10"
+     },
+     {
+      "arxiv_id": "2611.18392",
+      "title": "VelServe: Taming Decode Jitters in LLM Inference with Tail-Calibrated Scheduling",
+      "primary_category": "cs.AI",
+      "published_month": "2026-11"
+     },
+     {
+      "arxiv_id": "2612.10091",
+      "title": "Tokens in the Bank: Cumulative Deadlines and Slack Reserves for Chunked-Prefill LLM Serving",
+      "primary_category": "cs.CL",
+      "published_month": "2026-12"
+     },
+     {
+      "arxiv_id": "2606.04581",
+      "title": "Multi-SPIN: Multi-Access Speculative Inference for Cooperative Token Generation at the Edge",
+      "primary_category": "cs.DC",
+      "published_month": "2026-06"
+     },
+     {
+      "arxiv_id": "2612.18125",
+      "title": "Auditing Acceptance-Curve Transfer for MTP Serving Under a Joint Latency Objective",
+      "primary_category": "cs.PF",
+      "published_month": "2026-12"
+     },
+     {
+      "arxiv_id": "2604.00491",
+      "title": "Executing as You Generate: Hiding Execution Latency in LLM Code Interpreters",
+      "primary_category": "cs.PL",
+      "published_month": "2026-04"
+     },
+     {
+      "arxiv_id": "2507.01728",
+      "title": "Token Communication in the Era of Large Models: An Information Bottleneck-Based Approach",
+      "primary_category": "eess.SP",
+      "published_month": "2025-07"
+     }
+    ],
+    "representative_ids": [
+     "2612.04294",
+     "2611.18392",
+     "2612.10091"
+    ]
+   },
+   {
+    "name": "Token-level LLM routing and scheduling",
+    "problem": "Existing LLM serving systems optimize for session-level or query-level routing without considering fine-grained token-level decisions, leading to suboptimal resource allocation and increased latency during inference.",
+    "papers": [
+     {
+      "arxiv_id": "2610.12242",
+      "title": "TokenRouter: Efficient Serving System for Token-Level LLM Routing",
+      "primary_category": "cs.CL",
+      "published_month": "2026-10"
+     },
+     {
+      "arxiv_id": "2610.17689",
+      "title": "Stable Token-level Scheduling for Serverless LLM Inference",
+      "primary_category": "cs.AI",
+      "published_month": "2026-10"
+     },
+     {
+      "arxiv_id": "2612.09187",
+      "title": "TokenSpend: Performance--Cost Management for Multi-Model LLM Routing",
+      "primary_category": "cs.AI",
+      "published_month": "2026-12"
+     },
+     {
+      "arxiv_id": "2509.09864",
+      "title": "Latency and Token-Aware Test-Time Compute",
+      "primary_category": "cs.LG",
+      "published_month": "2025-09"
+     },
+     {
+      "arxiv_id": "2607.18253",
+      "title": "Mind the Delay: Latency-aware Query Routing for Heterogeneous LLM pools",
+      "primary_category": "cs.AI",
+      "published_month": "2026-05"
+     },
+     {
+      "arxiv_id": "2604.12301",
+      "title": "Local-Splitter: A Measurement Study of Seven Tactics for Reducing Cloud LLM Token Usage on Coding-Agent Workloads",
+      "primary_category": "cs.DC",
+      "published_month": "2026-04"
+     },
+     {
+      "arxiv_id": "2511.20683",
+      "title": "Dynamic Template Selection for Output Token Generation Optimization: MLP-Based and Transformer Approaches",
+      "primary_category": "cs.CL",
+      "published_month": "2025-11"
+     },
+     {
+      "arxiv_id": "2601.02563",
+      "title": "Compressed code: the hidden effects of quantization and distillation on programming tokens",
+      "primary_category": "cs.SE",
+      "published_month": "2026-01"
+     }
+    ],
+    "representative_ids": [
+     "2610.12242",
+     "2612.09187",
+     "2607.18253"
+    ]
+   }
+  ],
+  "timeline": [
+   {
+    "month": "2024-05",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 1
+   },
+   {
+    "month": "2025-07",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 1
+   },
+   {
+    "month": "2025-07",
+    "direction": "Speculative decoding scheduling",
+    "count": 1
+   },
+   {
+    "month": "2025-07",
+    "direction": "Transformer attention mechanism design",
+    "count": 1
+   },
+   {
+    "month": "2025-08",
+    "direction": "Joint pruning and quantization",
+    "count": 2
+   },
+   {
+    "month": "2025-08",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 2
+   },
+   {
+    "month": "2025-08",
+    "direction": "Transformer attention mechanism design",
+    "count": 1
+   },
+   {
+    "month": "2025-09",
+    "direction": "Joint pruning and quantization",
+    "count": 2
+   },
+   {
+    "month": "2025-09",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 2
+   },
+   {
+    "month": "2025-09",
+    "direction": "Token-level LLM routing and scheduling",
+    "count": 1
+   },
+   {
+    "month": "2025-09",
+    "direction": "Transformer attention mechanism design",
+    "count": 3
+   },
+   {
+    "month": "2025-10",
+    "direction": "GPU-accelerated tokenization pipeline",
+    "count": 1
+   },
+   {
+    "month": "2025-10",
+    "direction": "Joint pruning and quantization",
+    "count": 2
+   },
+   {
+    "month": "2025-10",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 2
+   },
+   {
+    "month": "2025-10",
+    "direction": "Transformer attention mechanism design",
+    "count": 3
+   },
+   {
+    "month": "2025-11",
+    "direction": "Joint pruning and quantization",
+    "count": 2
+   },
+   {
+    "month": "2025-11",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 3
+   },
+   {
+    "month": "2025-11",
+    "direction": "Token-level LLM routing and scheduling",
+    "count": 1
+   },
+   {
+    "month": "2025-11",
+    "direction": "Transformer attention mechanism design",
+    "count": 1
+   },
+   {
+    "month": "2025-12",
+    "direction": "Joint pruning and quantization",
+    "count": 2
+   },
+   {
+    "month": "2025-12",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 1
+   },
+   {
+    "month": "2025-12",
+    "direction": "Transformer attention mechanism design",
+    "count": 2
+   },
+   {
+    "month": "2026-01",
+    "direction": "GPU-accelerated tokenization pipeline",
+    "count": 1
+   },
+   {
+    "month": "2026-01",
+    "direction": "Joint pruning and quantization",
+    "count": 1
+   },
+   {
+    "month": "2026-01",
+    "direction": "Token-level LLM routing and scheduling",
+    "count": 1
+   },
+   {
+    "month": "2026-01",
+    "direction": "Transformer attention mechanism design",
+    "count": 2
+   },
+   {
+    "month": "2026-02",
+    "direction": "Joint pruning and quantization",
+    "count": 2
+   },
+   {
+    "month": "2026-02",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 1
+   },
+   {
+    "month": "2026-02",
+    "direction": "Transformer attention mechanism design",
+    "count": 1
+   },
+   {
+    "month": "2026-03",
+    "direction": "Joint pruning and quantization",
+    "count": 3
+   },
+   {
+    "month": "2026-03",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 2
+   },
+   {
+    "month": "2026-03",
+    "direction": "Transformer attention mechanism design",
+    "count": 3
+   },
+   {
+    "month": "2026-04",
+    "direction": "Joint pruning and quantization",
+    "count": 1
+   },
+   {
+    "month": "2026-04",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 1
+   },
+   {
+    "month": "2026-04",
+    "direction": "Speculative decoding scheduling",
+    "count": 1
+   },
+   {
+    "month": "2026-04",
+    "direction": "Token-level LLM routing and scheduling",
+    "count": 1
+   },
+   {
+    "month": "2026-04",
+    "direction": "Transformer attention mechanism design",
+    "count": 1
+   },
+   {
+    "month": "2026-05",
+    "direction": "Joint pruning and quantization",
+    "count": 2
+   },
+   {
+    "month": "2026-05",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 3
+   },
+   {
+    "month": "2026-05",
+    "direction": "Token-level LLM routing and scheduling",
+    "count": 1
+   },
+   {
+    "month": "2026-05",
+    "direction": "Transformer attention mechanism design",
+    "count": 3
+   },
+   {
+    "month": "2026-06",
+    "direction": "GPU-accelerated tokenization pipeline",
+    "count": 1
+   },
+   {
+    "month": "2026-06",
+    "direction": "Joint pruning and quantization",
+    "count": 2
+   },
+   {
+    "month": "2026-06",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 1
+   },
+   {
+    "month": "2026-06",
+    "direction": "Speculative decoding scheduling",
+    "count": 1
+   },
+   {
+    "month": "2026-06",
+    "direction": "Transformer attention mechanism design",
+    "count": 2
+   },
+   {
+    "month": "2026-08",
+    "direction": "Joint pruning and quantization",
+    "count": 2
+   },
+   {
+    "month": "2026-08",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 1
+   },
+   {
+    "month": "2026-09",
+    "direction": "GPU-accelerated tokenization pipeline",
+    "count": 2
+   },
+   {
+    "month": "2026-09",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 1
+   },
+   {
+    "month": "2026-10",
+    "direction": "GPU-accelerated tokenization pipeline",
+    "count": 3
+   },
+   {
+    "month": "2026-10",
+    "direction": "Joint pruning and quantization",
+    "count": 1
+   },
+   {
+    "month": "2026-10",
+    "direction": "Speculative decoding scheduling",
+    "count": 1
+   },
+   {
+    "month": "2026-10",
+    "direction": "Token-level LLM routing and scheduling",
+    "count": 2
+   },
+   {
+    "month": "2026-11",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 2
+   },
+   {
+    "month": "2026-11",
+    "direction": "Speculative decoding scheduling",
+    "count": 1
+   },
+   {
+    "month": "2026-11",
+    "direction": "Transformer attention mechanism design",
+    "count": 1
+   },
+   {
+    "month": "2026-12",
+    "direction": "GPU-accelerated tokenization pipeline",
+    "count": 1
+   },
+   {
+    "month": "2026-12",
+    "direction": "Joint pruning and quantization",
+    "count": 1
+   },
+   {
+    "month": "2026-12",
+    "direction": "LLM inference efficiency evaluation",
+    "count": 1
+   },
+   {
+    "month": "2026-12",
+    "direction": "Speculative decoding scheduling",
+    "count": 3
+   },
+   {
+    "month": "2026-12",
+    "direction": "Token-level LLM routing and scheduling",
+    "count": 1
+   },
+   {
+    "month": "2026-12",
+    "direction": "Transformer attention mechanism design",
+    "count": 1
+   }
+  ],
+  "reading_order": [
+   {
+    "arxiv_id": "2612.27335",
+    "title": "Model Compression and Inference Acceleration for Large Language Models: A Survey",
+    "reason": "A broad survey of model compression and inference acceleration that maps the full landscape—start here to understand what problems exist and how techniques relate."
+   },
+   {
+    "arxiv_id": "2508.00305",
+    "title": "Systematic Evaluation of Optimization Techniques for Long-Context Language Models",
+    "reason": "Provides a systematic empirical benchmark of pruning, quantization, and token-dropping in long-context scenarios, grounding the survey's claims in concrete numbers."
+   },
+   {
+    "arxiv_id": "2606.07819",
+    "title": "Joint Structural Pruning and Mixed-Precision Quantization for LLM Compression",
+    "reason": "Introduces joint structural pruning and mixed-precision quantization as a motivating example of why co-optimization beats sequential compression."
+   },
+   {
+    "arxiv_id": "2512.05865",
+    "title": "Interpretable Transformers with Sparse Attention Post-training",
+    "reason": "Shows that sparse attention can be recovered via cheap post-training regularization, bridging architectural redesign and practical deployment."
+   },
+   {
+    "arxiv_id": "2612.04294",
+    "title": "Cadence: Regulating the Speculation Externality in LLM Serving",
+    "reason": "Introduces the 'speculation externality' concept, essential for understanding why speculative decoding requires new scheduling logic in real serving systems."
+   },
+   {
+    "arxiv_id": "2610.13325",
+    "title": "Taking Tokenization off the Host for Agentic LLM Serving",
+    "reason": "Reveals tokenization as an emerging bottleneck in prefix-cached serving, illustrating how solving one bottleneck exposes the next layer of the stack."
+   }
+  ],
+  "open_problems": [
+   "Compression order sensitivity: It remains unclear whether pruning before quantization or vice versa is universally better, and no principled theory yet predicts which order wins for a given model and task [2603.18426].",
+   "Efficiency metrics across hardware: No single rigorous metric captures inference efficiency consistently across model sizes, hardware platforms, and optimization techniques simultaneously [2511.08066][2508.00305].",
+   "Speculative decoding under heterogeneous batches: Balancing draft-token acceptance variance across requests in a batch without hurting overall throughput or SLO compliance is still an open scheduling problem [2612.04294][2611.18392].",
+   "Token-level routing overhead: Fine-grained token-level routing improves efficiency in theory but introduces its own latency and system complexity that current frameworks only partially address [2610.12242][2607.18253].",
+   "Exact GPU tokenization at scale: Achieving bit-for-bit exact, high-throughput tokenization on GPU for all BPE variants while remaining compatible with prefix-caching routers is not yet fully solved [2612.28884][2610.19139]."
+  ],
+  "links": [
+   {
+    "source": "2405.04065",
+    "target": "2511.16691",
+    "weight": 0.8905
+   },
+   {
+    "source": "2507.19595",
+    "target": "2508.00305",
+    "weight": 0.8802
+   },
+   {
+    "source": "2507.20453",
+    "target": "2508.02546",
+    "weight": 0.8409
+   },
+   {
+    "source": "2509.01190",
+    "target": "2508.00305",
+    "weight": 0.8772
+   },
+   {
+    "source": "2509.09864",
+    "target": "2508.00305",
+    "weight": 0.8782
+   },
+   {
+    "source": "2509.14230",
+    "target": "2606.07819",
+    "weight": 0.9157
+   },
+   {
+    "source": "2509.15448",
+    "target": "2509.16058",
+    "weight": 0.8677
+   },
+   {
+    "source": "2509.15448",
+    "target": "2507.20453",
+    "weight": 0.8634
+   },
+   {
+    "source": "2509.16058",
+    "target": "2509.16875",
+    "weight": 0.8541
+   },
+   {
+    "source": "2509.16058",
+    "target": "2508.02546",
+    "weight": 0.8522
+   },
+   {
+    "source": "2509.16058",
+    "target": "2507.19595",
+    "weight": 0.8474
+   },
+   {
+    "source": "2509.16875",
+    "target": "2508.02546",
+    "weight": 0.8604
+   },
+   {
+    "source": "2509.16875",
+    "target": "2509.15448",
+    "weight": 0.8603
+   },
+   {
+    "source": "2510.06949",
+    "target": "2508.02546",
+    "weight": 0.8658
+   },
+   {
+    "source": "2510.06949",
+    "target": "2509.15448",
+    "weight": 0.85
+   },
+   {
+    "source": "2510.08999",
+    "target": "2512.06288",
+    "weight": 0.8874
+   },
+   {
+    "source": "2510.08999",
+    "target": "2601.21219",
+    "weight": 0.8814
+   },
+   {
+    "source": "2510.08999",
+    "target": "2606.07819",
+    "weight": 0.8724
+   },
+   {
+    "source": "2510.21956",
+    "target": "2507.19595",
+    "weight": 0.881
+   },
+   {
+    "source": "2510.21956",
+    "target": "2509.16875",
+    "weight": 0.8693
+   },
+   {
+    "source": "2510.22058",
+    "target": "2508.13836",
+    "weight": 0.8803
+   },
+   {
+    "source": "2511.06818",
+    "target": "2512.05865",
+    "weight": 0.8939
+   },
+   {
+    "source": "2511.06818",
+    "target": "2507.20453",
+    "weight": 0.8787
+   },
+   {
+    "source": "2511.06818",
+    "target": "2509.15448",
+    "weight": 0.8726
+   },
+   {
+    "source": "2511.08066",
+    "target": "2508.00305",
+    "weight": 0.9053
+   },
+   {
+    "source": "2511.11579",
+    "target": "2508.02546",
+    "weight": 0.8971
+   },
+   {
+    "source": "2511.16691",
+    "target": "2510.25817",
+    "weight": 0.8758
+   },
+   {
+    "source": "2511.19495",
+    "target": "2511.08066",
+    "weight": 0.8935
+   },
+   {
+    "source": "2512.03377",
+    "target": "2508.02546",
+    "weight": 0.8855
+   },
+   {
+    "source": "2512.03377",
+    "target": "2509.15448",
+    "weight": 0.8714
+   },
+   {
+    "source": "2512.03377",
+    "target": "2511.11579",
+    "weight": 0.8706
+   },
+   {
+    "source": "2512.05865",
+    "target": "2605.24059",
+    "weight": 0.8906
+   },
+   {
+    "source": "2512.05865",
+    "target": "2603.07162",
+    "weight": 0.8905
+   },
+   {
+    "source": "2512.05987",
+    "target": "2512.12981",
+    "weight": 0.8638
+   },
+   {
+    "source": "2512.06288",
+    "target": "2508.13836",
+    "weight": 0.8879
+   },
+   {
+    "source": "2512.06288",
+    "target": "2510.22058",
+    "weight": 0.8823
+   },
+   {
+    "source": "2512.12981",
+    "target": "2606.07819",
+    "weight": 0.911
+   },
+   {
+    "source": "2512.12981",
+    "target": "2601.21219",
+    "weight": 0.8859
+   },
+   {
+    "source": "2601.03329",
+    "target": "2507.19595",
+    "weight": 0.9006
+   },
+   {
+    "source": "2601.03329",
+    "target": "2509.15448",
+    "weight": 0.8965
+   },
+   {
+    "source": "2601.03329",
+    "target": "2509.16875",
+    "weight": 0.8937
+   },
+   {
+    "source": "2601.03329",
+    "target": "2509.16058",
+    "weight": 0.8846
+   },
+   {
+    "source": "2601.17334",
+    "target": "2508.02546",
+    "weight": 0.8944
+   },
+   {
+    "source": "2601.17334",
+    "target": "2510.06949",
+    "weight": 0.8843
+   },
+   {
+    "source": "2601.17334",
+    "target": "2510.21956",
+    "weight": 0.8818
+   },
+   {
+    "source": "2601.17334",
+    "target": "2511.06818",
+    "weight": 0.8758
+   },
+   {
+    "source": "2601.21219",
+    "target": "2512.06288",
+    "weight": 0.8692
+   },
+   {
+    "source": "2602.07909",
+    "target": "2508.00305",
+    "weight": 0.8932
+   },
+   {
+    "source": "2602.18420",
+    "target": "2509.14230",
+    "weight": 0.8971
+   },
+   {
+    "source": "2602.21233",
+    "target": "2508.02322",
+    "weight": 0.8706
+   },
+   {
+    "source": "2602.21233",
+    "target": "2509.14230",
+    "weight": 0.8698
+   },
+   {
+    "source": "2602.23057",
+    "target": "2511.06818",
+    "weight": 0.8942
+   },
+   {
+    "source": "2602.23057",
+    "target": "2507.19595",
+    "weight": 0.8915
+   },
+   {
+    "source": "2602.23057",
+    "target": "2601.03329",
+    "weight": 0.8906
+   },
+   {
+    "source": "2603.07162",
+    "target": "2601.17334",
+    "weight": 0.9065
+   },
+   {
+    "source": "2603.07162",
+    "target": "2604.10791",
+    "weight": 0.9024
+   },
+   {
+    "source": "2603.07162",
+    "target": "2511.06818",
+    "weight": 0.8825
+   },
+   {
+    "source": "2603.07162",
+    "target": "2508.02546",
+    "weight": 0.8776
+   },
+   {
+    "source": "2603.07162",
+    "target": "2512.03377",
+    "weight": 0.8772
+   },
+   {
+    "source": "2603.16105",
+    "target": "2605.02404",
+    "weight": 0.8953
+   },
+   {
+    "source": "2603.16105",
+    "target": "2511.19495",
+    "weight": 0.8913
+   },
+   {
+    "source": "2603.18426",
+    "target": "2511.19495",
+    "weight": 0.8942
+   },
+   {
+    "source": "2603.18426",
+    "target": "2606.07819",
+    "weight": 0.891
+   },
+   {
+    "source": "2603.18426",
+    "target": "2512.12981",
+    "weight": 0.8853
+   },
+   {
+    "source": "2603.18426",
+    "target": "2508.02322",
+    "weight": 0.8773
+   },
+   {
+    "source": "2603.18426",
+    "target": "2606.18304",
+    "weight": 0.8694
+   },
+   {
+    "source": "2603.18426",
+    "target": "2508.13836",
+    "weight": 0.8689
+   },
+   {
+    "source": "2603.21389",
+    "target": "2511.08066",
+    "weight": 0.9161
+   },
+   {
+    "source": "2603.21389",
+    "target": "2508.00305",
+    "weight": 0.9091
+   },
+   {
+    "source": "2603.21389",
+    "target": "2510.25817",
+    "weight": 0.898
+   },
+   {
+    "source": "2603.26595",
+    "target": "2508.02322",
+    "weight": 0.8505
+   },
+   {
+    "source": "2603.27153",
+    "target": "2603.07162",
+    "weight": 0.9119
+   },
+   {
+    "source": "2603.27153",
+    "target": "2511.06818",
+    "weight": 0.8836
+   },
+   {
+    "source": "2603.27153",
+    "target": "2512.05865",
+    "weight": 0.8691
+   },
+   {
+    "source": "2604.10791",
+    "target": "2601.17334",
+    "weight": 0.8973
+   },
+   {
+    "source": "2604.10791",
+    "target": "2511.06818",
+    "weight": 0.8947
+   },
+   {
+    "source": "2604.10791",
+    "target": "2508.02546",
+    "weight": 0.877
+   },
+   {
+    "source": "2604.10791",
+    "target": "2512.05865",
+    "weight": 0.877
+   },
+   {
+    "source": "2605.02404",
+    "target": "2606.07819",
+    "weight": 0.9113
+   },
+   {
+    "source": "2605.08453",
+    "target": "2508.02546",
+    "weight": 0.9111
+   },
+   {
+    "source": "2605.14036",
+    "target": "2603.21301",
+    "weight": 0.8964
+   },
+   {
+    "source": "2605.18331",
+    "target": "2509.14230",
+    "weight": 0.9161
+   },
+   {
+    "source": "2605.24059",
+    "target": "2603.18029",
+    "weight": 0.8913
+   },
+   {
+    "source": "2605.24059",
+    "target": "2603.07162",
+    "weight": 0.8851
+   },
+   {
+    "source": "2606.09951",
+    "target": "2508.02546",
+    "weight": 0.8997
+   },
+   {
+    "source": "2606.09951",
+    "target": "2512.03377",
+    "weight": 0.892
+   },
+   {
+    "source": "2606.09951",
+    "target": "2601.17334",
+    "weight": 0.8848
+   },
+   {
+    "source": "2606.17830",
+    "target": "2508.02546",
+    "weight": 0.898
+   },
+   {
+    "source": "2606.17830",
+    "target": "2511.11579",
+    "weight": 0.8978
+   },
+   {
+    "source": "2606.17830",
+    "target": "2606.09951",
+    "weight": 0.8753
+   },
+   {
+    "source": "2606.18304",
+    "target": "2508.02322",
+    "weight": 0.9049
+   },
+   {
+    "source": "2606.19264",
+    "target": "2508.08300",
+    "weight": 0.9013
+   },
+   {
+    "source": "2606.19264",
+    "target": "2603.21301",
+    "weight": 0.8793
+   },
+   {
+    "source": "2607.18253",
+    "target": "2610.12242",
+    "weight": 0.9068
+   },
+   {
+    "source": "2608.25761",
+    "target": "2508.00305",
+    "weight": 0.8831
+   },
+   {
+    "source": "2609.12475",
+    "target": "2511.08066",
+    "weight": 0.9068
+   },
+   {
+    "source": "2609.18112",
+    "target": "2510.02758",
+    "weight": 0.8664
+   },
+   {
+    "source": "2610.06026",
+    "target": "2606.07819",
+    "weight": 0.919
+   },
+   {
+    "source": "2610.06026",
+    "target": "2608.24070",
+    "weight": 0.9089
+   },
+   {
+    "source": "2610.13325",
+    "target": "2610.12242",
+    "weight": 0.8693
+   },
+   {
+    "source": "2610.13325",
+    "target": "2609.12303",
+    "weight": 0.8678
+   },
+   {
+    "source": "2610.13325",
+    "target": "2510.02758",
+    "weight": 0.8618
+   },
+   {
+    "source": "2610.16730",
+    "target": "2507.01728",
+    "weight": 0.8553
+   },
+   {
+    "source": "2610.17689",
+    "target": "2610.12242",
+    "weight": 0.9167
+   },
+   {
+    "source": "2610.19139",
+    "target": "2609.12303",
+    "weight": 0.8689
+   },
+   {
+    "source": "2611.03966",
+    "target": "2508.08300",
+    "weight": 0.898
+   },
+   {
+    "source": "2611.03966",
+    "target": "2602.07909",
+    "weight": 0.8871
+   },
+   {
+    "source": "2611.18392",
+    "target": "2610.17689",
+    "weight": 0.9234
+   },
+   {
+    "source": "2611.30349",
+    "target": "2603.07162",
+    "weight": 0.8928
+   },
+   {
+    "source": "2611.30349",
+    "target": "2605.28384",
+    "weight": 0.8904
+   },
+   {
+    "source": "2611.30349",
+    "target": "2601.17334",
+    "weight": 0.8834
+   },
+   {
+    "source": "2612.04294",
+    "target": "2610.40287",
+    "weight": 0.9012
+   },
+   {
+    "source": "2612.09187",
+    "target": "2610.12242",
+    "weight": 0.9132
+   },
+   {
+    "source": "2612.10091",
+    "target": "2611.18392",
+    "weight": 0.9007
+   },
+   {
+    "source": "2612.10091",
+    "target": "2510.02758",
+    "weight": 0.8678
+   },
+   {
+    "source": "2612.10091",
+    "target": "2610.17689",
+    "weight": 0.8676
+   },
+   {
+    "source": "2612.18125",
+    "target": "2610.40287",
+    "weight": 0.8692
+   },
+   {
+    "source": "2612.18125",
+    "target": "2612.10091",
+    "weight": 0.8574
+   },
+   {
+    "source": "2612.18125",
+    "target": "2609.12303",
+    "weight": 0.8545
+   },
+   {
+    "source": "2612.18252",
+    "target": "2606.18304",
+    "weight": 0.9099
+   },
+   {
+    "source": "2612.27335",
+    "target": "2511.08066",
+    "weight": 0.9302
+   },
+   {
+    "source": "2612.27335",
+    "target": "2511.19495",
+    "weight": 0.9256
+   },
+   {
+    "source": "2612.28884",
+    "target": "2610.13325",
+    "weight": 0.914
+   },
+   {
+    "source": "2612.30526",
+    "target": "2511.11579",
+    "weight": 0.9028
+   },
+   {
+    "source": "2612.30526",
+    "target": "2508.02546",
+    "weight": 0.8941
+   },
+   {
+    "source": "2612.30526",
+    "target": "2606.09951",
+    "weight": 0.8896
+   }
+  ],
+  "trace": [
+   {
+    "step": "planner",
+    "summary": "4 subqueries",
+    "input_tokens": 780,
+    "output_tokens": 96,
+    "cost_usd": 0.00126
+   },
+   {
+    "step": "retriever",
+    "summary": "100 candidates from 4 subqueries",
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cost_usd": 0
+   },
+   {
+    "step": "cluster",
+    "summary": "100 papers grouped into 6 candidate directions",
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cost_usd": 0
+   },
+   {
+    "step": "direction",
+    "summary": "Transformer attention mechanism design",
+    "input_tokens": 1494,
+    "output_tokens": 79,
+    "cost_usd": 0.001889
+   },
+   {
+    "step": "direction",
+    "summary": "Joint pruning and quantization",
+    "input_tokens": 1548,
+    "output_tokens": 83,
+    "cost_usd": 0.001963
+   },
+   {
+    "step": "direction",
+    "summary": "LLM inference efficiency evaluation",
+    "input_tokens": 1458,
+    "output_tokens": 91,
+    "cost_usd": 0.001913
+   },
+   {
+    "step": "direction",
+    "summary": "GPU-accelerated tokenization pipeline",
+    "input_tokens": 1588,
+    "output_tokens": 94,
+    "cost_usd": 0.002058
+   },
+   {
+    "step": "direction",
+    "summary": "Speculative decoding scheduling",
+    "input_tokens": 1593,
+    "output_tokens": 87,
+    "cost_usd": 0.002028
+   },
+   {
+    "step": "direction",
+    "summary": "Token-level LLM routing and scheduling",
+    "input_tokens": 1505,
+    "output_tokens": 90,
+    "cost_usd": 0.001955
+   },
+   {
+    "step": "landscape",
+    "summary": "6 key ideas, 6 reading steps",
+    "input_tokens": 3421,
+    "output_tokens": 1269,
+    "cost_usd": 0.029298
+   }
+  ],
+  "cost_usd": 0.042364,
+  "cached": false,
+  "declined": false
+ }
+}
