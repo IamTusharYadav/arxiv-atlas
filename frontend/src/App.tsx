@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AnswerReader from "./AnswerReader";
 import {
   ApiError,
+  finishJob,
+  friendly,
   getJob,
   getLandscapeJob,
   getStatus,
@@ -22,11 +24,6 @@ import { answerGraph, fromGraph, fromLandscape } from "./skyData";
 import SkyStage from "./SkyStage";
 import { askStage, directionNames, directionTotal, mapStage } from "./stages";
 import StatusPage from "./StatusPage";
-
-const POLL_MS = 2500;
-// A few network blips are survivable; a run of them means the API is gone, so stop burning
-// the poll loop. The server itself reports a dead worker after 900s of silence.
-const MAX_POLL_FAILURES = 5;
 
 type Found =
   | { kind: "map"; result: LandscapeResult; note?: string }
@@ -213,32 +210,15 @@ export default function App() {
     }
   }
 
-  // Polls a job to its end. Returns null when the run was abandoned meanwhile.
-  async function drive<T>(
+  const drive = <T,>(
     id: number,
     outcome: PostOutcome<T>,
     get: (jobId: string) => Promise<JobStatus<T>>,
-  ): Promise<T | null> {
-    if (id !== run.current) return null;
-    if (outcome.kind === "done") return outcome.result;
-    let failures = 0;
-    for (;;) {
-      await sleep(POLL_MS);
-      if (id !== run.current) return null;
-      let job;
-      try {
-        job = await get(outcome.jobId);
-        failures = 0;
-      } catch (err) {
-        if (++failures >= MAX_POLL_FAILURES) throw err;
-        continue;
-      }
-      if (id !== run.current) return null;
-      if (job.status === "done" && job.result) return job.result;
-      if (job.status === "error") throw new Error(job.error ?? "The run failed.");
-      setPhase({ kind: "working", progress: job.progress });
-    }
-  }
+  ) =>
+    finishJob(outcome, get, {
+      alive: () => id === run.current,
+      onProgress: (progress) => setPhase({ kind: "working", progress }),
+    });
 
   const select = useCallback((id: string | null) => setSelected(id), []);
   const stage = progress && (mode === "map" ? mapStage : askStage)(progress, corpus);
@@ -371,18 +351,4 @@ function Elapsed({ since }: { since: number }) {
     return () => clearInterval(t);
   }, []);
   return <span className="elapsed">{Math.max(0, Math.round((now - since) / 1000))}s</span>;
-}
-
-function friendly(err: unknown): string {
-  if (err instanceof ApiError && err.status === 429) {
-    const wait = err.retryAfterS ? ` Try again in ${err.retryAfterS}s.` : "";
-    return `Too many searches at once.${wait}`;
-  }
-  // fetch reports a network failure as a TypeError, whose message means nothing to a reader.
-  if (err instanceof Error && !(err instanceof TypeError)) return err.message;
-  return "Could not reach the server.";
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

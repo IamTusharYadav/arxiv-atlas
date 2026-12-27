@@ -171,6 +171,48 @@ export function getJob(jobId: string): Promise<JobStatus<QueryResult>> {
   return job(`/api/query/${jobId}`);
 }
 
+const POLL_MS = 2500;
+// A few network blips are survivable; a run of them means the API is gone, so stop burning
+// the poll loop. The server itself reports a dead worker after 900s of silence.
+const MAX_POLL_FAILURES = 5;
+
+// Polls a job to its end. Returns null when the caller lost interest meanwhile.
+export async function finishJob<T>(
+  outcome: PostOutcome<T>,
+  get: (jobId: string) => Promise<JobStatus<T>>,
+  { alive, onProgress }: { alive: () => boolean; onProgress: (progress: ProgressStep[]) => void },
+): Promise<T | null> {
+  if (!alive()) return null;
+  if (outcome.kind === "done") return outcome.result;
+  let failures = 0;
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    if (!alive()) return null;
+    let job;
+    try {
+      job = await get(outcome.jobId);
+      failures = 0;
+    } catch (err) {
+      if (++failures >= MAX_POLL_FAILURES) throw err;
+      continue;
+    }
+    if (!alive()) return null;
+    if (job.status === "done" && job.result) return job.result;
+    if (job.status === "error") throw new Error(job.error ?? "The run failed.");
+    onProgress(job.progress);
+  }
+}
+
+export function friendly(err: unknown): string {
+  if (err instanceof ApiError && err.status === 429) {
+    const wait = err.retryAfterS ? ` Try again in ${err.retryAfterS}s.` : "";
+    return `Too many searches at once.${wait}`;
+  }
+  // fetch reports a network failure as a TypeError, whose message means nothing to a reader.
+  if (err instanceof Error && !(err instanceof TypeError)) return err.message;
+  return "Could not reach the server.";
+}
+
 export function getLandscapeJob(jobId: string): Promise<JobStatus<LandscapeResult>> {
   return job(`/api/landscape/${jobId}`);
 }
