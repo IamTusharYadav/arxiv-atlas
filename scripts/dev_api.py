@@ -3,7 +3,8 @@ deployed stack does not serve yet.
 
     uv run --with uvicorn python scripts/dev_api.py
 
-Point the frontend at it with VITE_API_PROXY=http://localhost:8000 in frontend/.env.local.
+Point the frontend at it with VITE_API_PROXY=http://localhost:8000 in frontend/.env.local. Set
+PORT if something else already has 8000.
 Mirrors production's async job path: a run executes in a background thread, the POST returns
 202 with a job id, and the frontend polls it for live per-step progress (expect 30-120s per
 uncached run). An in-memory response cache makes a repeated question or topic return instantly,
@@ -12,6 +13,7 @@ spends real Bedrock money. Needs .env (Qdrant + AWS credentials) and the exporte
 models/ (scripts/export_onnx.py).
 """
 
+import os
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -117,7 +119,7 @@ def main() -> None:
     app = create_app(
         store=store, embedder=embedder, client=client, cache=cache, jobs=jobs, dispatch=dispatch
     )
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", "8000")))
 
 
 if __name__ == "__main__":
