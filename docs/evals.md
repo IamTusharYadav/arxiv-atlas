@@ -120,7 +120,17 @@ Being exact about the measurements matters as much as the scores themselves.
   4.7/5.0/5.0 after planner 1.1.0, 4.833/4.933/4.967 after 1.1.1. The baseline deliberately includes
   the honesty failures rather than being taken after fixing them, so a fix shows up as a measured
   delta.
-- **Cost**, measured on that run: median query $0.033, mean $0.0338, p95 $0.0895 against the $0.12
+- **Trend**: 26 full runs from 2026-07-23 to 2026-12-27, 780 scored answers. Relevance averages 4.73
+  (range 4.57 to 4.87), faithfulness 4.96 (4.83 to 5.00), citation correctness 4.97 (4.87 to 5.00).
+- **The judge is not independent.** Claude Haiku scores answers written by Claude Sonnet, and nobody has
+  yet scored a sample by hand to see how often a person agrees. The set also has no simpler system to
+  compare against, so the scores show the agent is steady, not that the loop beats a single search.
+- **Retrieval**, measured 2026-12-28 with the 30 golden questions against 156,515 papers: Qdrant's
+  approximate search returns 97.0% of the exact top 10. The INT8 query embedder costs more than that.
+  Its top 10 shares 76.7% of papers with the full-precision model's, and the live API matches the INT8
+  results exactly. Per-channel weights with a reduced range brought it to 92.3% in a local test, which
+  is not deployed yet. This is agreement with the full model, not a relevance score.
+- **Cost**, measured on the baseline run: median query $0.033, mean $0.0338, p95 $0.0895 against the $0.12
   fail-closed cap; $1.01 of agent spend plus $0.134 of judge for the full 30. A multi-round question
   can reach ~$0.068, over half the cap, so hard questions have less headroom than the median
   suggests, which is the cap working as intended.

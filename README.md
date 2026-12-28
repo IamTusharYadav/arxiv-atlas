@@ -126,6 +126,13 @@ cut it from $0.0107 to $0.0012.
 Cost and speed (2026-08-04 run): median query cost $0.033 (p95 $0.059, hard cap $0.12) · median agent loop 31.1s
 (p95 49.8s). Corpus: 156,515 papers on 2026-12-27, growing nightly.
 
+Over time: 26 full runs between 2026-07-23 and 2026-12-27 (780 scored answers) average 4.73 for
+relevance, 4.96 for faithfulness and 4.97 for citation correctness. The nightly ingest has succeeded
+on 159 of 168 scheduled runs, and a missed night is picked up by the next one. The judge is itself a
+Claude model and has not been checked against human scores;
+[`docs/evals.md`](docs/evals.md#what-the-numbers-are-and-are-not) covers that and the retrieval
+measurements.
+
 ## Why it is built this way
 
 Three decisions shape the system, each recorded as an ADR:
