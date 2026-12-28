@@ -8,7 +8,7 @@ from atlas_agents.bedrock import BedrockClient
 from atlas_agents.prompts import JUDGE
 from evals.golden_set import GoldenQuery
 
-# Dimensions the CI gate blocks a merge on; citation_correctness is reported but not gated.
+# A drop in these fails the run; citation_correctness is reported but not gated.
 GATED_DIMS = ("relevance", "faithfulness")
 
 

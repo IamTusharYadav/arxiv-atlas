@@ -32,15 +32,16 @@ Two design choices matter more than the count:
 ## The judge and the gate
 
 Each answer is scored 1-5 by an LLM judge on three dimensions: **relevance**, **faithfulness**, and
-**citation correctness**. A merge is blocked when a gated dimension falls more than 0.3 below the
+**citation correctness**. A run fails when a gated dimension falls more than 0.3 below the
 committed baseline. Citation correctness is recorded but does not gate.
 
 Cadence is deliberately not nightly, because every run costs real model spend and the system is run
 to a tight cost target. A nightly full run over the whole set would make evals the single largest
 recurring line, and even a nightly subset would dominate. The cadence has to match what actually
-changes: agent code changes only when the maintainer commits, already covered by the on-PR
-`run-evals` label gate; corpus drift is slow enough that a weekly full run catches it. The result is
-a weekly full run plus the PR gate. The weekly job appends a row to `evals/history.json` and commits
+changes: agent code changes only when the maintainer commits, and a pull request
+labelled `run-evals` scores the 15-query subset; corpus drift is slow enough that a weekly full run catches it. The result is
+a weekly full run plus an opt-in PR check. Work so far has gone straight to `main`, so every
+recorded run is a full one and the PR check has not been used yet. The weekly job appends a row to `evals/history.json` and commits
 it back, so the repo is the versioned eval store and the status page reads it at build time.
 
 ## The gate earning its keep
