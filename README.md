@@ -22,8 +22,8 @@ framework-free agent loop running on AWS Bedrock powers two workflows:
 
 It is built for researchers, engineers, and students who need to get their bearings in an
 unfamiliar area fast, and as a worked example of operating an LLM system in production: a golden
-evaluation set scores the live agent every week, a fail-closed budget guard caps daily spend, and a public status
-page reports corpus size and live health.
+evaluation set scores the live agent every week, a fail-closed budget guard caps daily spend, and a
+public status page reports corpus size and live health.
 
 - **Live site:** <https://atlas.tusharyadav.dev>
 
@@ -114,8 +114,9 @@ pairs: it found real cross-topic work when it existed, but fabricated confident 
 Thirty golden queries answered by the live agent and scored 1-5 by an LLM judge. The baseline is
 from 2026-07-23, the latest run from 2026-12-27. The weekly run fails when a gated dimension
 falls more than 0.3 below the baseline, which is where the gate column comes from; citation
-correctness is recorded but does not gate. The same check can be run on a pull request by label. The set includes adversarial, ambiguous, and out-of-scope cases on purpose, so the lowest
-scores come from honesty probes rather than topic questions.
+correctness is recorded but does not gate. The same check can be run on a pull request by label. The
+set includes adversarial, ambiguous, and out-of-scope cases on purpose, so the lowest scores come
+from honesty probes rather than topic questions.
 
 The golden set has already earned its keep. A probe asking which paper is most cited and what builds on
 it scored 1/1/1: the corpus holds abstracts and similarity links with no citation data, so the loop
