@@ -1,7 +1,7 @@
 [project]
 name = "arxiv-atlas"
 version = "2.0.0"
-description = "Autonomous multi-agent system that maps new AI research from arXiv into a live semantic graph."
+description = "LLM research agent that maps new AI research from arXiv into a live semantic graph."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Tushar Yadav" }]
